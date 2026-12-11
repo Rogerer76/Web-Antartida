@@ -1,0 +1,260 @@
+// Piezas de interfaz reutilizadas por varias secciones.
+import { html, raw, icono, avatar, diaMes, fechaLarga, pct, esc } from './ui.js';
+import { estado, jugadoresActivos, nombreRef, nombresLado, nombreJugador } from './datos.js';
+import { MODALIDADES, textoSets, resultadoSerie, tablaPosiciones, ganadorPorSets } from './stats.js';
+
+// ── Partidos ──
+
+export function filaPartido(p, { jugadorId } = {}) {
+  const { dia, mes } = diaMes(p.fecha);
+  const ganaA = p.ganador === 'A';
+  let primero = ganaA ? p.ladoA : p.ladoB;
+  let segundo = ganaA ? p.ladoB : p.ladoA;
+  let sets = textoSets(p.sets, !ganaA);
+  let chip = '';
+  let primeroGana = true;
+  if (jugadorId) {
+    const enA = p.ladoA.some((r) => r.id === jugadorId);
+    const gano = (enA && ganaA) || (!enA && !ganaA);
+    primero = enA ? p.ladoA : p.ladoB;
+    segundo = enA ? p.ladoB : p.ladoA;
+    sets = textoSets(p.sets, !enA);
+    chip = html`<span class="gp ${gano ? 'g' : 'p'}" title="${gano ? 'Ganado' : 'Perdido'}">${gano ? 'G' : 'P'}</span>`;
+    primeroGana = gano;
+  }
+  const href = p.origen === 'torneo' ? `#/torneo/${p.torneoId}/serie/${p.serieId}` : `#/partidos/${p.id}`;
+  const meta =
+    p.origen === 'torneo'
+      ? `${p.torneoNombre}, fecha ${p.fechaNro} (${p.slot})`
+      : `${MODALIDADES[p.modalidad] || ''}${p.lugar ? ' en ' + p.lugar : ''}${p.wo ? ', W.O.' : ''}`;
+  return html`<li><a class="partido" href="${href}">
+    <span class="cuando"><span class="dia">${dia}</span><span class="mes">${mes}</span></span>
+    <span class="parejas"><span class="${primeroGana ? 'ganan' : 'pierden'}">${nombresLado(primero)}</span>
+      <span class="muted"> vs </span><span class="${primeroGana ? 'pierden' : 'ganan'}">${nombresLado(segundo)}</span></span>
+    <span class="marcador-mini">${chip}<span>${p.wo && !p.sets.length ? 'W.O.' : sets}</span></span>
+    <span class="meta">${meta}</span>
+  </a></li>`;
+}
+
+export function listaPartidos(partidos, opts = {}) {
+  if (!partidos.length) return html`<div class="vacio"><p>${opts.vacio || 'Todavía no hay partidos cargados.'}</p></div>`;
+  return html`<ul class="lista panel">${partidos.map((p) => filaPartido(p, opts))}</ul>`;
+}
+
+// ── Torneos ──
+
+export const nombreEquipo = (t, id) => t.equipos.find((e) => e.id === id)?.nombre || '—';
+export const equipoPropio = (t) => t.equipos.find((e) => e.propio);
+
+export function marcadorSerie(t, s, { titulo } = {}) {
+  const res = resultadoSerie(t, s);
+  const L = t.equipos.find((e) => e.id === s.localId);
+  const V = t.equipos.find((e) => e.id === s.visitanteId);
+  return html`<div class="marcador">
+    <div class="marcador-cab">
+      <div class="eq ${L?.propio ? 'propio' : ''}">${L?.nombre || '—'}</div>
+      <div class="total" aria-label="${res.l} a ${res.v}">${res.empezada ? res.l : '–'}<span>:</span>${res.empezada ? res.v : '–'}</div>
+      <div class="eq der ${V?.propio ? 'propio' : ''}">${V?.nombre || '—'}</div>
+    </div>
+    <div class="marcador-info"><span>${titulo || `Fecha ${s.fecha}`}</span><span>${s.dia ? fechaLarga(s.dia) : ''}</span></div>
+    <ol>${t.formato.map((slot) => {
+      const m = s.partidos?.[slot.id];
+      const g = m?.ganador;
+      return html`<li>
+        <span class="slot" title="${slot.nombre}">${slot.id}</span>
+        <span class="pl ${g === 'L' ? 'gano' : ''}">${m?.local?.length ? nombresLado(m.local) : ''}</span>
+        <span class="res ${g ? '' : 'pend'}">${g ? (m.wo && !m.sets.length ? 'W.O.' : textoSets(m.sets)) : 'pendiente'}</span>
+        <span class="pl der ${g === 'V' ? 'gano' : ''}">${m?.visitante?.length ? nombresLado(m.visitante) : ''}</span>
+      </li>`;
+    })}</ol>
+  </div>`;
+}
+
+export function tablaHTML(t, { compacta = false, hasta } = {}) {
+  let filas = tablaPosiciones(t);
+  if (hasta) filas = filas.slice(0, hasta);
+  const signo = (n) => (n > 0 ? `+${n}` : String(n));
+  return html`<div class="tabla-wrap panel"><table class="tabla">
+    <thead><tr>
+      <th class="izq" scope="col"><span class="sr">Posición</span></th>
+      <th class="izq" scope="col">Equipo</th>
+      <th scope="col" title="Series jugadas">SJ</th>
+      ${compacta ? '' : html`<th scope="col" class="opt" title="Series ganadas">SG</th><th scope="col" class="opt" title="Series perdidas">SP</th>`}
+      <th scope="col" title="Partidos ganados">PG</th>
+      <th scope="col" title="Partidos perdidos">PP</th>
+      ${compacta ? '' : html`<th scope="col" title="Diferencia de sets">Sets</th><th scope="col" class="opt" title="Diferencia de games">Games</th>`}
+      <th scope="col" title="Puntos">Pts</th>
+    </tr></thead>
+    <tbody>${filas.map((f) => html`<tr class="${f.equipo.propio ? 'propio' : ''}">
+      <td class="pos izq">${f.pos}</td>
+      <td class="equipo izq">${f.equipo.nombre}</td>
+      <td>${f.sj}</td>
+      ${compacta ? '' : html`<td class="opt">${f.sg}</td><td class="opt">${f.sp}</td>`}
+      <td>${f.pg}</td><td>${f.pp}</td>
+      ${compacta ? '' : html`<td>${signo(f.difSets)}</td><td class="opt">${signo(f.difGames)}</td>`}
+      <td class="pts">${f.pts}</td>
+    </tr>`)}</tbody>
+  </table></div>`;
+}
+
+export function textoPuntos(t) {
+  const p = t.puntos || {};
+  const partes = [];
+  if (p.partidoGanado) partes.push(`${p.partidoGanado} por partido ganado`);
+  if (p.serieGanada) partes.push(`${p.serieGanada} por serie ganada`);
+  if (p.serieEmpatada) partes.push(`${p.serieEmpatada} por serie empatada`);
+  if (p.seriePerdida) partes.push(`${p.seriePerdida} por serie perdida`);
+  return partes.length ? `Puntos: ${partes.join(', ')}.` : 'Sin puntos configurados.';
+}
+
+export const ESTADOS_TORNEO = { proximo: 'Próximo', en_curso: 'En curso', finalizado: 'Finalizado' };
+
+// ── Medidores ──
+
+export function medidor({ nombre, href, valor, max = 1, figura }) {
+  const ancho = max ? Math.max(0, Math.min(1, valor / max)) : 0;
+  return html`<li>
+    <span class="nom">${href ? html`<a href="${href}">${nombre}</a>` : nombre}</span>
+    <span class="barra" role="img" aria-label="${nombre}: ${figura}"><i style="width:${(ancho * 100).toFixed(1)}%"></i></span>
+    <span class="fig">${raw(figura)}</span>
+  </li>`;
+}
+
+export const figuraGanados = (pg, pj) => `${pg}<small> de ${pj}</small>`;
+
+export function forma(ultimos) {
+  if (!ultimos.length) return html`<span class="muted chico">Sin partidos</span>`;
+  return html`<span class="forma" aria-label="Últimos resultados: ${ultimos.join(', ')}">${ultimos.map(
+    (r) => html`<span class="gp ${r === 'G' ? 'g' : 'p'}">${r}</span>`
+  )}</span>`;
+}
+
+// ── Formularios de partido ──
+
+// Selector: jugador del equipo u "otra persona" (texto libre).
+export function selectorJugador(nombre, ref, { genero, soloTexto = false, etiqueta = 'Jugador', placeholder = 'Nombre' } = {}) {
+  if (soloTexto) {
+    return html`<div class="selector-jugador"><label class="sr" for="${nombre}-nombre">${etiqueta}</label>
+      <input type="text" id="${nombre}-nombre" name="${nombre}-nombre" value="${ref?.nombre || ''}" placeholder="${placeholder}" autocomplete="off"></div>`;
+  }
+  let lista = jugadoresActivos();
+  if (genero) {
+    const prefer = lista.filter((j) => j.genero === genero);
+    const resto = lista.filter((j) => j.genero !== genero);
+    lista = prefer;
+    if (ref?.id && resto.some((j) => j.id === ref.id)) lista = [...prefer, ...resto.filter((j) => j.id === ref.id)];
+  }
+  if (ref?.id && !lista.some((j) => j.id === ref.id)) {
+    const j = estado.jugadores.find((x) => x.id === ref.id);
+    if (j) lista = [...lista, j];
+  }
+  const otro = ref && !ref.id && ref.nombre;
+  return html`<div class="selector-jugador">
+    <label class="sr" for="${nombre}-sel">${etiqueta}</label>
+    <select id="${nombre}-sel" name="${nombre}-sel" data-selector="${nombre}">
+      <option value="">${etiqueta}…</option>
+      ${lista.map((j) => html`<option value="${j.id}" ${ref?.id === j.id ? raw('selected') : ''}>${nombreJugador(j, true)}${j.apodo ? ` (${j.apodo})` : ''}</option>`)}
+      <option value="__otro" ${otro ? raw('selected') : ''}>Otra persona (no es del equipo)</option>
+    </select>
+    <input type="text" name="${nombre}-nombre" class="${otro ? '' : 'oculto'}" value="${otro ? ref.nombre : ''}" placeholder="Nombre de la otra persona" autocomplete="off" aria-label="Nombre de la otra persona">
+  </div>`;
+}
+
+export function leerSelector(form, nombre) {
+  const sel = form.elements[`${nombre}-sel`];
+  const txt = form.elements[`${nombre}-nombre`];
+  if (sel && sel.value && sel.value !== '__otro') return { id: sel.value };
+  const n = (txt?.value || '').trim();
+  return n ? { nombre: n } : null;
+}
+
+// Muestra el campo de texto cuando se elige "Otra persona".
+export function activarSelectores(raiz) {
+  raiz.addEventListener('change', (e) => {
+    const sel = e.target.closest('select[data-selector]');
+    if (!sel) return;
+    const txt = sel.parentElement.querySelector('input[type=text]');
+    if (!txt) return;
+    const otro = sel.value === '__otro';
+    txt.classList.toggle('oculto', !otro);
+    if (otro) txt.focus();
+  });
+}
+
+export function editorSets(nombre, sets = [], { etiquetas = ['1', '2', '3'] } = {}) {
+  return html`<div class="sets" role="group" aria-label="Resultado por sets">${etiquetas.map((et, i) => {
+    const s = sets[i] || ['', ''];
+    return html`<div class="set"><span class="tit">${i === 2 ? 'Set 3 o súper TB' : `Set ${et}`}</span>
+      <span class="par">
+        <input type="number" inputmode="numeric" min="0" max="99" name="${nombre}-s${i}a" value="${s[0]}" aria-label="Set ${et}, primera pareja">
+        <span class="guion">–</span>
+        <input type="number" inputmode="numeric" min="0" max="99" name="${nombre}-s${i}b" value="${s[1]}" aria-label="Set ${et}, segunda pareja">
+      </span></div>`;
+  })}</div>`;
+}
+
+export function leerSets(form, nombre) {
+  const out = [];
+  for (let i = 0; i < 3; i++) {
+    const a = form.elements[`${nombre}-s${i}a`]?.value;
+    const b = form.elements[`${nombre}-s${i}b`]?.value;
+    if (a === '' || b === '' || a == null || b == null) continue;
+    out.push([parseInt(a, 10), parseInt(b, 10)]);
+  }
+  return out;
+}
+
+export { ganadorPorSets };
+
+// ── Ficha ──
+
+export function textoRespuesta(q, v) {
+  if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '';
+  if (Array.isArray(v)) return v.join(', ');
+  if (q?.tipo === 'escala') return `${v} de 5`;
+  return String(v);
+}
+
+export function campoPregunta(q, valor) {
+  const id = `q-${q.id}`;
+  const req = q.requerido ? html` <span class="req" aria-hidden="true">*</span>` : '';
+  const ayuda = q.ayuda ? html`<span class="ayuda">${q.ayuda}</span>` : '';
+  if (q.tipo === 'opcion' || q.tipo === 'multiple' || q.tipo === 'escala') {
+    const ops = q.tipo === 'escala' ? ['1', '2', '3', '4', '5'] : q.opciones || [];
+    const tipo = q.tipo === 'multiple' ? 'checkbox' : 'radio';
+    const sel = (o) => (Array.isArray(valor) ? valor.includes(o) : String(valor ?? '') === o);
+    return html`<fieldset class="campo" data-pregunta="${q.id}">
+      <legend class="etiqueta">${q.etiqueta}${req}</legend>${ayuda}
+      <div class="opciones ${q.tipo === 'escala' ? 'escala' : ''}">${ops.map(
+        (o) => html`<label><input type="${tipo}" name="${id}" value="${o}" ${sel(o) ? raw('checked') : ''} ${q.requerido && tipo === 'radio' ? raw('required') : ''}>${o}</label>`
+      )}</div></fieldset>`;
+  }
+  if (q.tipo === 'parrafo') {
+    return html`<div class="campo"><label for="${id}">${q.etiqueta}${req}</label>${ayuda}
+      <textarea id="${id}" name="${id}" ${q.requerido ? raw('required') : ''}>${valor || ''}</textarea></div>`;
+  }
+  const tipoInput = q.tipo === 'numero' ? 'number' : q.tipo === 'fecha' ? 'date' : 'text';
+  return html`<div class="campo"><label for="${id}">${q.etiqueta}${req}</label>${ayuda}
+    <input type="${tipoInput}" id="${id}" name="${id}" value="${valor ?? ''}" ${q.tipo === 'numero' ? raw('inputmode="numeric"') : ''} ${q.requerido ? raw('required') : ''}></div>`;
+}
+
+export function leerPregunta(form, q) {
+  const n = `q-${q.id}`;
+  if (q.tipo === 'multiple') return [...form.querySelectorAll(`input[name="${CSS.escape(n)}"]:checked`)].map((i) => i.value);
+  if (q.tipo === 'opcion' || q.tipo === 'escala') return form.querySelector(`input[name="${CSS.escape(n)}"]:checked`)?.value || '';
+  const v = form.elements[n]?.value ?? '';
+  return q.tipo === 'numero' && v !== '' ? Number(v) : v.trim();
+}
+
+export function tarjetaJugador(j, s) {
+  const ficha = j.ficha || {};
+  const detalle = [ficha.mano, ficha.mejor_golpe ? `mejor golpe: ${String(ficha.mejor_golpe).toLowerCase()}` : ''].filter(Boolean).join(', ');
+  return html`<a class="tarjeta-jugador" href="#/jugador/${j.id}">
+    ${avatar(j)}
+    <span><span class="nombre">${nombreJugador(j, true)}</span>
+      <span class="detalle">${j.apodo ? `“${j.apodo}”` : ''}${j.apodo && detalle ? ', ' : ''}${detalle || (j.apodo ? '' : 'Ficha sin completar')}</span></span>
+    <span class="record num">${s.pj ? `${s.pg}–${s.pp}` : '—'}<small>${s.pj ? pct(s.pct) : 'sin partidos'}</small></span>
+  </a>`;
+}
+
+export { icono, esc };

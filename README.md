@@ -1,0 +1,115 @@
+# Antártida · sitio del equipo de tenis
+
+Sitio para el equipo: fichas de jugadores (encuesta editable), partidos amistosos, torneos con tabla de posiciones en vivo y estadísticas. Se publica en **Netlify** y guarda los datos en **Netlify Blobs**, sin servicios externos ni costo extra.
+
+## Qué tiene
+
+| Sección | Para qué sirve |
+|---|---|
+| **Inicio** | Último resultado del torneo, próxima fecha, tabla, cumpleaños del mes y últimos partidos. |
+| **Partidos** | Cada jugador carga sus amistosos (pareja, rivales, sets, W.O.). Filtros por jugador, año, modalidad y tipo. |
+| **Torneos** | Tabla de posiciones, fixture por fecha y la carga de cada serie (los 5 partidos: C1, C2, M1, M2 y Damas). Sirve también para torneos de años anteriores. |
+| **Plantel** | Tarjetas de cada jugador. La ficha muestra sus respuestas de la encuesta y sus números: ganados y perdidos, racha, con qué compañero gana más, rendimiento por modalidad y rivales frecuentes. |
+| **Estadísticas** | Ranking del equipo, parejas más ganadoras y más efectivas, con filtros. |
+| **Mi ficha** | La encuesta. Cada uno elige su nombre (o se suma como nuevo) y responde. |
+| **Capitán** | Torneos (crear, generar el fixture todos contra todos, puntos), editor de la encuesta, plantel (altas, activo/inactivo), datos del equipo, links para compartir y respaldo. |
+| **Tabla pública** (`/#/tabla`) | La tabla y los resultados, sin clave, para compartir con los otros equipos. |
+
+## Acceso
+
+No hay usuarios individuales. Hay dos claves, que se configuran en Netlify:
+
+- **`CLAVE_EQUIPO`**: la que compartís con los 20 jugadores. Permite ver todo, completar fichas, cargar partidos y resultados de torneo.
+- **`CLAVE_CAPITAN`**: la tuya. Suma la sección Capitán: torneos, encuesta, plantel, borrar y respaldo.
+
+Usá claves de al menos 10 caracteres (una frase corta funciona bien). Si una clave se filtra, se cambia en Netlify y se vuelve a publicar. Todos tienen que volver a ingresar.
+
+## Publicarlo en Netlify (una sola vez)
+
+### Opción recomendada: GitHub + Netlify
+
+Así, cada cambio que subas al repositorio se publica solo. Es la mejor forma de ir sumando secciones.
+
+1. Creá un repositorio en GitHub (puede ser privado) y subí esta carpeta tal cual.
+2. En Netlify: **Add new project → Import an existing project → GitHub** y elegí el repositorio. Netlify lee `netlify.toml` y completa la configuración solo (carpeta `public`, funciones en `netlify/functions`). Tocá **Deploy**.
+3. En **Project configuration → Environment variables**, agregá `CLAVE_EQUIPO` y `CLAVE_CAPITAN` con los valores que elijas.
+4. Volvé a publicar para que tome las claves: en **Deploys**, **Trigger deploy**.
+5. Entrá al sitio con la clave de capitán. En **Capitán → Equipo y links** está el link de la encuesta para mandar por WhatsApp.
+
+### Opción sin GitHub: Netlify CLI
+
+Necesitás Node 20 o más nuevo.
+
+```bash
+npm install
+npx netlify login
+npx netlify deploy --prod       # la primera vez te pregunta si crear un proyecto nuevo
+npx netlify env:set CLAVE_EQUIPO "la-clave-del-equipo"
+npx netlify env:set CLAVE_CAPITAN "tu-clave-de-capitan"
+npx netlify deploy --prod       # otra vez, para que tome las claves
+```
+
+> Arrastrar la carpeta a Netlify Drop publica las páginas, pero puede no publicar la función `/api`. Si lo probás así, revisá en el panel del proyecto, en la parte de funciones, que aparezca `api`. Si no aparece, usá una de las dos opciones de arriba.
+
+### Cómo saber si quedó bien
+
+- Si al abrir el sitio ves la franja **“Modo demo”**, la función `/api` no se publicó: los datos se guardan solo en ese navegador.
+- Si te pide configurar `CLAVE_EQUIPO` y `CLAVE_CAPITAN`, faltan las variables o falta volver a publicar.
+
+## Primeros pasos con el equipo
+
+1. **Capitán → Plantel**: podés cargar a todos de una vez con nombre y si juegan en caballeros o damas, o dejar que se sumen solos desde la encuesta.
+2. **Capitán → Encuesta**: ajustá las preguntas. Se pueden agregar, sacar, reordenar, marcar como obligatorias y elegir cuáles se ven en la ficha técnica.
+3. Mandá el link de la encuesta y la clave del equipo.
+4. **Capitán → Torneos → Nuevo torneo**: cargá los equipos (pegando uno por renglón), marcá cuál es el nuestro, definí los puntos y generá el fixture.
+5. Para **torneos anteriores**: creá el torneo con estado “Finalizado”, armá las series y cargá los resultados que tengas. Con las series de Antártida alcanza para las estadísticas de los jugadores.
+
+## Cómo se calcula la tabla
+
+- Puntos configurables por torneo: por partido ganado (1 por defecto), por serie ganada, empatada o perdida.
+- Desempate: puntos, series ganadas, diferencia de partidos, de sets y de games.
+- Una serie cuenta como jugada cuando están cargados todos sus partidos. Los partidos sueltos suman desde que se cargan, así la tabla se mueve en vivo durante la fecha.
+- Un tercer set de 10 o más puntos se toma como súper tie-break: vale un set y un game.
+- W.O. sin sets cargados se registra como 6-0 6-0.
+
+## Respaldo
+
+Netlify Blobs es durable, pero conviene bajar un respaldo al terminar cada torneo: **Capitán → Respaldo → Descargar respaldo**. Desde ahí también se restaura.
+
+## Cómo sumar una sección nueva
+
+El sitio no necesita compilación: es HTML, CSS y JavaScript.
+
+1. Copiá `public/js/sections/_plantilla.js` con un nombre nuevo (por ejemplo `public/js/sections/fotos.js`).
+2. Cambiale la `ruta`, el `titulo` y lo que devuelve `render()`.
+3. Registralo en `public/js/sections/index.js`.
+4. Si querés que aparezca en el menú, dejá la propiedad `nav` (con `movil: true` va en la barra de abajo del celular, que admite 4).
+
+Si la sección necesita guardar datos nuevos, el lugar es `public/js/core.js` (la API). Esa misma lógica corre en Netlify y en el modo demo.
+
+## Estructura
+
+```
+netlify.toml                    Configuración de Netlify
+netlify/functions/api.mjs       Función que atiende /api/* (usa Netlify Blobs)
+public/
+  index.html
+  css/styles.css                Estilos (paleta tomada del escudo)
+  assets/                       Escudo en SVG, ícono, foto original y tipografía Saira
+  js/core.js                   API: validaciones, claves y guardado con control de concurrencia
+  js/datos.js                   Sesión, llamadas a la API y modo demo
+  js/stats.js                   Estadísticas, tabla de posiciones y fixture
+  js/componentes.js             Piezas compartidas (marcador, tabla, selectores, sets…)
+  js/sections/                  Una sección por archivo
+tests/                          Pruebas de la API y de los cálculos (npm test)
+```
+
+## Probarlo en tu computadora
+
+- **Rápido, sin nada instalado**: abrí `public/index.html` con un servidor local (por ejemplo `npx serve public`). Arranca en modo demo con datos de ejemplo.
+- **Con la API real**: `npm install` y después `npx netlify dev`, con un archivo `.env` que tenga `CLAVE_EQUIPO=...` y `CLAVE_CAPITAN=...`.
+- **Pruebas**: `npm test`.
+
+## Ideas para más adelante
+
+Fotos de cada jugador, disponibilidad semanal para armar la lista de cada fecha, convocatoria con confirmación, cruces entre jugadores del equipo (head to head), exportar la tabla como imagen para WhatsApp.

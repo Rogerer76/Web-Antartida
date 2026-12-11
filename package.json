@@ -1,0 +1,17 @@
+{
+  "name": "antartida-tenis",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sitio del equipo de tenis Antártida: fichas, partidos, estadísticas y tabla del torneo.",
+  "type": "module",
+  "scripts": {
+    "dev": "netlify dev",
+    "test": "node tests/api.test.mjs && node tests/stats.test.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.13"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Antártida">
+  <rect width="400" height="400" fill="#6F9BDA"/>
+  <polygon points="8,84 228,14 396,100 314,168 292,128 140,126 84,172" fill="#F3F4F9"/>
+  <polygon points="8,84 84,172 140,126 292,128 314,168 396,100 396,252 300,272 8,300" fill="#C3C1DB"/>
+  <polygon points="300,272 396,252 396,400 324,400" fill="#A9A8CA"/>
+  <polygon points="8,300 300,272 324,400 8,400" fill="#3A4168"/>
+  <text x="202" y="246" text-anchor="middle" font-family="Saira, 'Saira Variable', Arial, sans-serif" font-weight="500" font-size="47" style="font-stretch:125%" letter-spacing="2" fill="#2B3150">ANTARTIDA</text>
+</svg>

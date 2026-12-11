@@ -1,0 +1,111 @@
+// Prueba de la API con un store en memoria que imita a Netlify Blobs.
+import assert from 'node:assert/strict';
+import { createHandler, crearStoreLocal } from '../public/js/core.js';
+
+const store = crearStoreLocal();
+const env = (k) => ({ CLAVE_EQUIPO: 'raqueta', CLAVE_CAPITAN: 'capi123' })[k];
+const api = createHandler({ store, env });
+
+async function call(method, path, body, clave) {
+  const res = await api(
+    new Request('https://x.test/api' + path, {
+      method,
+      headers: { 'content-type': 'application/json', ...(clave ? { 'x-clave': clave } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  );
+  return { status: res.status, data: await res.json() };
+}
+
+let r = await call('GET', '/estado');
+assert.equal(r.data.configurado, true);
+
+r = await call('POST', '/login', { clave: 'mala' });
+assert.equal(r.status, 401);
+r = await call('POST', '/login', { clave: 'raqueta' });
+assert.equal(r.data.rol, 'jugador');
+r = await call('POST', '/login', { clave: 'capi123' });
+assert.equal(r.data.rol, 'capitan');
+
+r = await call('GET', '/datos');
+assert.equal(r.status, 401);
+
+// Jugadores
+r = await call('PUT', '/jugadores/j1', { nombre: 'Ana', genero: 'F', nacimiento: '1990-05-02', ficha: { mano: 'Zurdo' } }, 'raqueta');
+assert.equal(r.status, 200, JSON.stringify(r.data));
+assert.equal(r.data.ficha.mano, 'Zurdo');
+r = await call('PUT', '/jugadores/j2', { nombre: 'Beto' }, 'raqueta');
+r = await call('PUT', '/jugadores/bad id!', { nombre: 'X' }, 'raqueta');
+assert.equal(r.status, 400);
+r = await call('PUT', '/jugadores/j3', { nombre: '' }, 'raqueta');
+assert.equal(r.status, 400);
+
+// Escrituras concurrentes: 25 partidos a la vez, ninguno se pierde
+await Promise.all(
+  Array.from({ length: 25 }, (_, i) =>
+    call('PUT', `/partidos/p${i}`, { fecha: '2026-03-0' + ((i % 9) + 1), ladoA: [{ id: 'j1' }, { nombre: 'Invitado' }], ladoB: [{ nombre: 'R1' }, { nombre: 'R2' }], sets: [[6, 3], [6, 4]], ganador: 'A' }, 'raqueta')
+  )
+);
+r = await call('GET', '/datos', null, 'raqueta');
+assert.equal(r.data.partidos.length, 25, 'se perdieron partidos en escrituras concurrentes');
+assert.equal(r.data.jugadores.length, 2);
+assert.equal(r.data.rol, 'jugador');
+
+// Partido inválido
+r = await call('PUT', '/partidos/px', { fecha: '', ladoA: [], ladoB: [] }, 'raqueta');
+assert.equal(r.status, 400);
+
+// Torneos: solo capitán crea
+const torneo = {
+  nombre: 'Torneo 2027', anio: 2027, estado: 'en_curso',
+  equipos: [{ id: 'e1', nombre: 'Antártida', propio: true }, { id: 'e2', nombre: 'Los Teros' }],
+  series: [{ id: 's1', fecha: 1, localId: 'e1', visitanteId: 'e2' }],
+};
+r = await call('PUT', '/torneos/t1', torneo, 'raqueta');
+assert.equal(r.status, 403);
+r = await call('PUT', '/torneos/t1', torneo, 'capi123');
+assert.equal(r.status, 200);
+assert.equal(r.data.formato.length, 5);
+
+// Resultado de serie (jugador)
+r = await call('PUT', '/torneos/t1/series/s1', { partidos: { C1: { local: [{ id: 'j2' }], visitante: [{ nombre: 'Pepe' }], sets: [[6, 2], [6, 2]], ganador: 'L' } } }, 'raqueta');
+assert.equal(r.status, 200);
+assert.equal(r.data.series[0].partidos.C1.ganador, 'L');
+
+// El capitán edita la estructura y NO pisa los resultados cargados
+r = await call('PUT', '/torneos/t1', { ...torneo, nombre: 'Torneo 2027 (Apertura)' }, 'capi123');
+assert.equal(r.data.series[0].partidos.C1.ganador, 'L', 'la edición del torneo borró resultados');
+assert.equal(r.data.nombre, 'Torneo 2027 (Apertura)');
+
+// Público: sin fichas, nombres resueltos
+r = await call('GET', '/publico');
+assert.equal(r.status, 200);
+assert.equal(r.data.torneos[0].series[0].partidos.C1.local[0].nombre, 'Beto');
+assert.equal(JSON.stringify(r.data).includes('Zurdo'), false);
+
+// Config (capitán)
+r = await call('PUT', '/config', { encuesta: [{ id: 'q1', etiqueta: 'Mejor golpe', tipo: 'opcion', opciones: ['Drive', 'Revés'] }] }, 'raqueta');
+assert.equal(r.status, 403);
+r = await call('PUT', '/config', { encuesta: [{ id: 'q1', etiqueta: 'Mejor golpe', tipo: 'opcion', opciones: ['Drive', 'Revés'] }] }, 'capi123');
+assert.equal(r.data.encuesta.length, 1);
+
+// Borrados
+r = await call('DELETE', '/jugadores/j2', null, 'raqueta');
+assert.equal(r.status, 403);
+r = await call('DELETE', '/partidos/p0', null, 'raqueta');
+assert.equal(r.status, 200);
+
+// Importar respaldo
+const respaldo = (await call('GET', '/datos', null, 'capi123')).data;
+r = await call('POST', '/importar', { ...respaldo, partidos: [] }, 'capi123');
+assert.equal(r.status, 200);
+r = await call('GET', '/datos', null, 'capi123');
+assert.equal(r.data.partidos.length, 0);
+assert.equal(r.data.jugadores.length, 2);
+
+// Sin claves configuradas
+const sinClaves = createHandler({ store, env: () => '' });
+const res = await sinClaves(new Request('https://x.test/api/datos', { headers: { 'x-clave': 'x' } }));
+assert.equal(res.status, 503);
+
+console.log('API: todas las pruebas pasaron ✔');

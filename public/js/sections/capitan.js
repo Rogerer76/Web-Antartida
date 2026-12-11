@@ -1,0 +1,525 @@
+import { html, raw, icono, avisar, confirmar, conBoton, descargarArchivo, hoyISO } from '../ui.js';
+import { estado, sesion, api, torneo, nombreJugador, cargarTodo, reiniciarDemo } from '../datos.js';
+import { idCorto, generarFixture, resultadoSerie, MODALIDADES } from '../stats.js';
+import { ESTADOS_TORNEO } from '../componentes.js';
+import { FORMATO_SERIE_POR_DEFECTO, PUNTOS_POR_DEFECTO } from '../core.js';
+
+const TIPOS = { texto: 'Texto corto', parrafo: 'Texto largo', numero: 'Número', fecha: 'Fecha', opcion: 'Una opción', multiple: 'Varias opciones', escala: 'Escala del 1 al 5' };
+
+// Escribe un valor en un objeto siguiendo una ruta tipo "equipos.2.nombre".
+function asignar(obj, ruta, valor) {
+  const partes = ruta.split('.');
+  let o = obj;
+  for (const p of partes.slice(0, -1)) o = o[p];
+  o[partes[partes.length - 1]] = valor;
+}
+function valorDe(input) {
+  if (input.type === 'checkbox') return input.checked;
+  if (input.type === 'number') return input.value === '' ? 0 : Number(input.value);
+  return input.value;
+}
+function enlazar(raiz, borrador, alCambiar) {
+  raiz.addEventListener('input', (e) => {
+    const el = e.target.closest('[data-ruta]');
+    if (!el) return;
+    asignar(borrador, el.dataset.ruta, valorDe(el));
+    raiz.dataset.sucio = '1';
+    alCambiar?.(el);
+  });
+  raiz.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-ruta]');
+    if (!el) return;
+    asignar(borrador, el.dataset.ruta, valorDe(el));
+    raiz.dataset.sucio = '1';
+    alCambiar?.(el, true);
+  });
+}
+
+const enlaceSitio = (ruta) => `${location.origin}${location.pathname}#${ruta}`;
+
+// ── Pestañas ──
+
+function tabTorneos() {
+  const ts = [...estado.torneos].sort((a, b) => b.anio - a.anio);
+  return html`<div class="acciones seccion"><a class="btn" href="#/capitan/torneo/nuevo">${icono('mas_signo')}Nuevo torneo</a></div>
+    <p class="muted chico">Para cargar torneos de años anteriores, creá el torneo con estado “Finalizado”, armá sus fechas y cargá los resultados que tengas. Alcanza con las series de nuestro equipo para las estadísticas de jugadores.</p>
+    ${ts.length ? html`<ul class="lista panel">${ts.map((t) => html`<li><a class="serie-fila" href="#/capitan/torneo/${t.id}" style="grid-template-columns:1fr auto">
+      <span><strong>${t.nombre}</strong><br><span class="muted chico">${ESTADOS_TORNEO[t.estado]}, ${t.equipos.length} equipos, ${t.series.length} series</span></span>
+      <span class="muted">${icono('editar')}</span></a></li>`)}</ul>` : html`<div class="vacio"><p>Todavía no hay torneos.</p></div>`}`;
+}
+
+let borradorEncuesta = null;
+
+const abiertas = new Set();
+
+function preguntaEditor(q, i, total) {
+  const conOpciones = q.tipo === 'opcion' || q.tipo === 'multiple';
+  return html`<details class="pregunta-edit" data-i="${i}" data-id="${q.id}" ${abiertas.has(q.id) ? raw('open') : ''}>
+    <summary><span class="txt">${q.etiqueta || 'Pregunta nueva'}<small>${TIPOS[q.tipo]}${q.requerido ? ', obligatoria' : ''}${q.enFicha ? ', en la ficha técnica' : ''}</small></span>${icono('bajar')}</summary>
+    <div class="fila-campos dos">
+      <div class="campo"><label for="q${i}-et">Pregunta</label><input type="text" id="q${i}-et" data-ruta="${i}.etiqueta" value="${q.etiqueta}" placeholder="Ej.: ¿Cuál es tu mejor golpe?"></div>
+      <div class="campo"><label for="q${i}-tipo">Tipo de respuesta</label>
+        <select id="q${i}-tipo" data-ruta="${i}.tipo" data-rerender="1">${Object.entries(TIPOS).map(([k, v]) => html`<option value="${k}" ${q.tipo === k ? raw('selected') : ''}>${v}</option>`)}</select></div>
+    </div>
+    ${conOpciones ? html`<div class="campo"><label for="q${i}-op">Opciones (una por renglón)</label>
+      <textarea id="q${i}-op" data-opciones="${i}" rows="4">${(q.opciones || []).join('\n')}</textarea></div>` : ''}
+    <div class="campo"><label for="q${i}-ay">Texto de ayuda (opcional)</label><input type="text" id="q${i}-ay" data-ruta="${i}.ayuda" value="${q.ayuda || ''}"></div>
+    <div class="acciones" style="justify-content:space-between">
+      <span class="acciones">
+        <label class="check"><input type="checkbox" data-ruta="${i}.requerido" ${q.requerido ? raw('checked') : ''}> Obligatoria</label>
+        <label class="check"><input type="checkbox" data-ruta="${i}.enFicha" ${q.enFicha ? raw('checked') : ''}> Mostrar en la ficha técnica</label>
+      </span>
+      <span class="barra-herr">
+        <button type="button" class="icono-btn" data-mover="${i}" data-dir="-1" ${i === 0 ? raw('disabled') : ''} aria-label="Subir pregunta">${icono('subir')}</button>
+        <button type="button" class="icono-btn" data-mover="${i}" data-dir="1" ${i === total - 1 ? raw('disabled') : ''} aria-label="Bajar pregunta">${icono('bajar')}</button>
+        <button type="button" class="icono-btn peligro" data-quitar="${i}" aria-label="Borrar pregunta">${icono('borrar')}</button>
+      </span>
+    </div>
+  </details>`;
+}
+
+function tabEncuesta() {
+  borradorEncuesta = structuredClone(estado.config.encuesta || []);
+  return html`<div class="panel pad seccion">
+      <p style="margin:0 0 8px"><strong>Link para compartir con el equipo</strong></p>
+      <div class="acciones"><input type="text" readonly value="${enlaceSitio('/mi-ficha')}" style="flex:1;min-width:220px" aria-label="Link de la encuesta">
+        <button class="btn sec chico" type="button" data-copiar="${enlaceSitio('/mi-ficha')}">${icono('enlace')}Copiar</button></div>
+      <p class="muted chico" style="margin:8px 0 0">Cada jugador entra con la clave del equipo, elige su nombre (o se suma como nuevo) y responde. Nombre, apellido, apodo, fecha de nacimiento y si juega en caballeros o damas se piden siempre.</p>
+    </div>
+    <div id="editor-encuesta">${borradorEncuesta.map((q, i) => preguntaEditor(q, i, borradorEncuesta.length))}</div>
+    <p class="muted chico" style="margin-top:8px">Tocá una pregunta para editarla.</p>
+    <div class="acciones seccion">
+      <button class="btn sec" type="button" data-accion="agregar-pregunta">${icono('mas_signo')}Agregar pregunta</button>
+    </div>
+    <div class="acciones seccion">
+      <button class="btn" type="button" data-accion="guardar-encuesta">Guardar encuesta</button>
+      <button class="btn sec" type="button" data-accion="descartar-encuesta">Descartar cambios</button>
+    </div>
+    <p class="muted chico">Si borrás una pregunta, las respuestas que ya estaban no se pierden: quedan guardadas pero dejan de mostrarse.</p>`;
+}
+
+function montarEncuesta(raiz, ctx) {
+  const cont = raiz.querySelector('#editor-encuesta');
+  const repintar = () => { cont.innerHTML = String(html`${borradorEncuesta.map((q, i) => preguntaEditor(q, i, borradorEncuesta.length))}`); };
+  enlazar(cont, borradorEncuesta, (el, esChange) => {
+    if (esChange && el.dataset.rerender) return repintar();
+    if (el.dataset.ruta.endsWith('.etiqueta')) {
+      const txt = el.closest('details')?.querySelector('summary .txt');
+      if (txt?.firstChild) txt.firstChild.textContent = el.value || 'Pregunta nueva';
+    }
+  });
+  cont.addEventListener('toggle', (e) => {
+    const d = e.target.closest('details[data-id]');
+    if (d) d.open ? abiertas.add(d.dataset.id) : abiertas.delete(d.dataset.id);
+  }, true);
+  cont.addEventListener('input', (e) => {
+    const ta = e.target.closest('[data-opciones]');
+    if (ta) borradorEncuesta[ta.dataset.opciones].opciones = ta.value.split('\n').map((s) => s.trim()).filter(Boolean);
+  });
+  cont.addEventListener('click', (e) => {
+    const mover = e.target.closest('[data-mover]');
+    const quitar = e.target.closest('[data-quitar]');
+    if (mover) {
+      const i = Number(mover.dataset.mover);
+      const j = i + Number(mover.dataset.dir);
+      [borradorEncuesta[i], borradorEncuesta[j]] = [borradorEncuesta[j], borradorEncuesta[i]];
+      repintar();
+    } else if (quitar) {
+      borradorEncuesta.splice(Number(quitar.dataset.quitar), 1);
+      repintar();
+    }
+  });
+  raiz.querySelector('[data-accion=agregar-pregunta]').addEventListener('click', () => {
+    const id = 'q' + idCorto();
+    borradorEncuesta.push({ id, etiqueta: '', tipo: 'texto', opciones: [], requerido: false, enFicha: false, ayuda: '' });
+    abiertas.add(id);
+    repintar();
+    cont.querySelector('.pregunta-edit:last-child input')?.focus();
+  });
+  raiz.querySelector('[data-accion=descartar-encuesta]').addEventListener('click', () => { borradorEncuesta = null; ctx.refrescar(); });
+  raiz.querySelector('[data-accion=guardar-encuesta]').addEventListener('click', async (e) => {
+    const vacias = borradorEncuesta.filter((q) => !q.etiqueta.trim());
+    if (vacias.length) return avisar('Hay preguntas sin texto. Completalas o borralas.', 'error');
+    const sinOpciones = borradorEncuesta.find((q) => (q.tipo === 'opcion' || q.tipo === 'multiple') && !(q.opciones || []).length);
+    if (sinOpciones) return avisar(`“${sinOpciones.etiqueta}” necesita al menos una opción.`, 'error');
+    try {
+      await conBoton(e.currentTarget, () => api.guardarConfig({ encuesta: borradorEncuesta }));
+      borradorEncuesta = null;
+      avisar('Encuesta guardada.');
+      ctx.refrescar();
+    } catch (ex) { avisar(ex.message, 'error'); }
+  });
+}
+
+function tabPlantel() {
+  const js = [...estado.jugadores].sort((a, b) => nombreJugador(a, true).localeCompare(nombreJugador(b, true), 'es'));
+  const preguntas = estado.config.encuesta || [];
+  return html`<form class="panel pad seccion" id="form-alta">
+      <h3 style="margin-bottom:12px">Sumar jugador</h3>
+      <div class="fila-campos tres">
+        <div class="campo"><label for="alta-nombre">Nombre</label><input type="text" id="alta-nombre" name="nombre" required></div>
+        <div class="campo"><label for="alta-apellido">Apellido</label><input type="text" id="alta-apellido" name="apellido"></div>
+        <div class="campo"><label for="alta-genero">Juega en</label><select id="alta-genero" name="genero"><option value="M">Caballeros</option><option value="F">Damas</option></select></div>
+      </div>
+      <button class="btn" type="submit">Sumar al plantel</button>
+      <p class="muted chico" style="margin:10px 0 0">Después cada uno completa su ficha desde la encuesta.</p>
+    </form>
+    <div class="tabla-wrap panel"><table class="tabla">
+      <thead><tr><th class="izq">Jugador</th><th class="izq">Juega en</th><th>Encuesta</th><th>Activo</th><th><span class="sr">Acciones</span></th></tr></thead>
+      <tbody>${js.map((j) => {
+        const resp = preguntas.filter((q) => { const v = j.ficha?.[q.id]; return v !== undefined && v !== '' && !(Array.isArray(v) && !v.length); }).length;
+        return html`<tr data-jugador="${j.id}">
+          <td class="izq equipo"><a href="#/jugador/${j.id}" style="color:inherit">${nombreJugador(j, true)}</a></td>
+          <td class="izq"><select data-campo="genero" aria-label="Juega en" style="min-height:36px;padding:4px 30px 4px 10px"><option value="M" ${j.genero === 'M' ? raw('selected') : ''}>Caballeros</option><option value="F" ${j.genero === 'F' ? raw('selected') : ''}>Damas</option></select></td>
+          <td>${resp}/${preguntas.length}</td>
+          <td><input type="checkbox" data-campo="activo" ${j.activo !== false ? raw('checked') : ''} aria-label="Activo" style="width:18px;height:18px;accent-color:var(--abismo)"></td>
+          <td><span class="acciones" style="justify-content:flex-end;flex-wrap:nowrap">
+            <a class="icono-btn" href="#/mi-ficha/${j.id}" aria-label="Editar ficha de ${nombreJugador(j, true)}">${icono('editar')}</a>
+            <button type="button" class="icono-btn peligro" data-borrar-jugador="${j.id}" aria-label="Borrar a ${nombreJugador(j, true)}">${icono('borrar')}</button></span></td>
+        </tr>`;
+      })}</tbody></table></div>
+    <p class="muted chico" style="margin-top:10px">Para alguien que dejó el equipo conviene desmarcar “Activo” en vez de borrarlo: así sus partidos siguen contando en el historial.</p>`;
+}
+
+function montarPlantel(raiz, ctx) {
+  const form = raiz.querySelector('#form-alta');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const nombre = form.nombre.value.trim();
+    if (!nombre) return avisar('Escribí el nombre.', 'error');
+    try {
+      await conBoton(form.querySelector('button'), () => api.guardarJugador({ id: idCorto(), nombre, apellido: form.apellido.value.trim(), genero: form.genero.value, activo: true, ficha: {} }));
+      avisar(`${nombre} ya está en el plantel.`);
+      ctx.refrescar();
+    } catch (ex) { avisar(ex.message, 'error'); }
+  });
+  raiz.querySelectorAll('tr[data-jugador]').forEach((tr) => {
+    const j = estado.jugadores.find((x) => x.id === tr.dataset.jugador);
+    tr.querySelectorAll('[data-campo]').forEach((el) =>
+      el.addEventListener('change', async () => {
+        const cambio = el.type === 'checkbox' ? el.checked : el.value;
+        try {
+          await api.guardarJugador({ ...j, [el.dataset.campo]: cambio });
+          avisar('Guardado.');
+        } catch (ex) { avisar(ex.message, 'error'); }
+      })
+    );
+    tr.querySelector('[data-borrar-jugador]')?.addEventListener('click', async () => {
+      const ok = await confirmar({ titulo: `¿Borrar a ${nombreJugador(j, true)}?`, texto: 'Se borra su ficha. En los partidos ya cargados va a aparecer sin nombre. Si dejó el equipo, mejor desmarcá “Activo”.', aceptar: 'Borrar', peligro: true });
+      if (!ok) return;
+      try { await api.borrarJugador(j.id); avisar('Jugador borrado.'); ctx.refrescar(); } catch (ex) { avisar(ex.message, 'error'); }
+    });
+  });
+}
+
+function tabEquipo() {
+  const e = estado.config.equipo || {};
+  return html`<form class="panel pad seccion" id="form-equipo">
+      <div class="fila-campos dos">
+        <div class="campo"><label for="eq-nombre">Nombre del equipo</label><input type="text" id="eq-nombre" name="nombre" value="${e.nombre || ''}"></div>
+        <div class="campo"><label for="eq-lema">Frase de la portada</label><input type="text" id="eq-lema" name="lema" value="${e.lema || ''}"></div>
+      </div>
+      <button class="btn" type="submit">Guardar</button>
+    </form>
+    <div class="panel pad seccion">
+      <p style="margin:0 0 8px"><strong>Tabla pública del torneo</strong></p>
+      <p class="muted chico">Se puede ver sin clave. Sirve para compartir con los otros equipos.</p>
+      <div class="acciones"><input type="text" readonly value="${enlaceSitio('/tabla')}" style="flex:1;min-width:220px" aria-label="Link de la tabla pública">
+        <button class="btn sec chico" type="button" data-copiar="${enlaceSitio('/tabla')}">${icono('enlace')}Copiar</button></div>
+    </div>`;
+}
+
+function montarEquipo(raiz, ctx) {
+  const form = raiz.querySelector('#form-equipo');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await conBoton(form.querySelector('button'), () => api.guardarConfig({ equipo: { nombre: form.nombre.value.trim() || 'Antártida', lema: form.lema.value.trim() } }));
+      avisar('Datos del equipo guardados.');
+      ctx.refrescar();
+    } catch (ex) { avisar(ex.message, 'error'); }
+  });
+}
+
+function tabRespaldo() {
+  return html`<div class="panel pad seccion">
+      <h3 style="margin-bottom:8px">Descargar respaldo</h3>
+      <p class="muted chico">Un archivo con todo: jugadores, fichas, partidos, torneos y la encuesta. Conviene bajarlo al terminar cada torneo.</p>
+      <button class="btn" type="button" data-accion="exportar">${icono('descargar')}Descargar respaldo</button>
+    </div>
+    <div class="panel pad seccion">
+      <h3 style="margin-bottom:8px">Restaurar desde un respaldo</h3>
+      <p class="muted chico">Reemplaza todos los datos actuales por los del archivo.</p>
+      <input type="file" accept="application/json,.json" id="archivo-respaldo" aria-label="Archivo de respaldo">
+    </div>
+    ${sesion.modo === 'demo' ? html`<div class="panel pad seccion">
+      <h3 style="margin-bottom:8px">Datos de ejemplo</h3>
+      <p class="muted chico">Volver a los datos de ejemplo del modo demo.</p>
+      <button class="btn sec" type="button" data-accion="reiniciar-demo">Reiniciar demo</button></div>` : ''}`;
+}
+
+function montarRespaldo(raiz, ctx) {
+  raiz.querySelector('[data-accion=exportar]').addEventListener('click', () => {
+    const { jugadores, partidos, torneos, config } = estado;
+    const datos = { exportado: new Date().toISOString(), version: 1, jugadores, partidos, torneos, config };
+    descargarArchivo(`antartida-respaldo-${hoyISO()}.json`, JSON.stringify(datos, null, 2));
+  });
+  raiz.querySelector('#archivo-respaldo').addEventListener('change', async (e) => {
+    const archivo = e.target.files[0];
+    if (!archivo) return;
+    let datos;
+    try { datos = JSON.parse(await archivo.text()); } catch { return avisar('Ese archivo no es un respaldo válido.', 'error'); }
+    const ok = await confirmar({
+      titulo: '¿Restaurar este respaldo?',
+      texto: `Tiene ${datos.jugadores?.length ?? 0} jugadores, ${datos.partidos?.length ?? 0} partidos y ${datos.torneos?.length ?? 0} torneos. Reemplaza todo lo que hay ahora.`,
+      aceptar: 'Restaurar', peligro: true,
+    });
+    if (!ok) { e.target.value = ''; return; }
+    try {
+      await api.importar(datos);
+      await cargarTodo();
+      avisar('Respaldo restaurado.');
+      ctx.refrescar();
+    } catch (ex) { avisar(ex.message, 'error'); }
+  });
+  raiz.querySelector('[data-accion=reiniciar-demo]')?.addEventListener('click', () => { reiniciarDemo(); location.reload(); });
+}
+
+const PESTANAS = {
+  torneos: { txt: 'Torneos', render: tabTorneos },
+  encuesta: { txt: 'Encuesta', render: tabEncuesta, montar: montarEncuesta },
+  plantel: { txt: 'Plantel', render: tabPlantel, montar: montarPlantel },
+  equipo: { txt: 'Equipo y links', render: tabEquipo, montar: montarEquipo },
+  respaldo: { txt: 'Respaldo', render: tabRespaldo, montar: montarRespaldo },
+};
+
+const panel = {
+  ruta: '/capitan',
+  titulo: 'Capitán',
+  subtitulo: 'Torneos, encuesta, plantel y respaldo',
+  nav: { etiqueta: 'Capitán', icono: 'capitan', orden: 70, movil: false },
+  soloCapitan: true,
+  formulario: true,
+  render({ query }) {
+    const tab = PESTANAS[query.get('tab')] ? query.get('tab') : 'torneos';
+    return html`<nav class="pestanas" aria-label="Secciones del capitán">${Object.entries(PESTANAS).map(
+      ([k, p]) => html`<a href="#/capitan?tab=${k}" ${tab === k ? raw('aria-current="page"') : ''}>${p.txt}</a>`
+    )}</nav>${PESTANAS[tab].render()}`;
+  },
+  montar(raiz, ctx) {
+    const tab = PESTANAS[ctx.query.get('tab')] ? ctx.query.get('tab') : 'torneos';
+    PESTANAS[tab].montar?.(raiz, ctx);
+    raiz.querySelectorAll('[data-copiar]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(b.dataset.copiar); avisar('Link copiado.'); } catch { avisar('No se pudo copiar. Seleccioná el texto y copialo a mano.', 'error'); }
+      })
+    );
+  },
+};
+
+// ── Editor de torneo ──
+
+let borradorTorneo = null;
+
+function nuevoTorneo() {
+  const anio = new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0);
+  return {
+    id: 't' + idCorto(), nombre: `Torneo de Dobles ${anio}`, anio, estado: 'proximo',
+    equipos: [{ id: 'e' + idCorto(), nombre: estado.config.equipo?.nombre || 'Antártida', propio: true }],
+    formato: structuredClone(FORMATO_SERIE_POR_DEFECTO), puntos: { ...PUNTOS_POR_DEFECTO }, series: [], notas: '', _nuevo: true,
+  };
+}
+
+function editorTorneo(t) {
+  const opcEq = (sel) => html`<option value="">Elegí…</option>${t.equipos.map((e) => html`<option value="${e.id}" ${sel === e.id ? raw('selected') : ''}>${e.nombre || 'Sin nombre'}</option>`)}`;
+  const series = t.series.map((s, i) => ({ s, i })).sort((a, b) => a.s.fecha - b.s.fecha);
+  return html`
+    <section class="panel pad seccion">
+      <h2 style="margin-bottom:14px">Datos</h2>
+      <div class="fila-campos tres">
+        <div class="campo"><label for="t-nombre">Nombre</label><input type="text" id="t-nombre" data-ruta="nombre" value="${t.nombre}"></div>
+        <div class="campo"><label for="t-anio">Año</label><input type="number" id="t-anio" data-ruta="anio" value="${t.anio}"></div>
+        <div class="campo"><label for="t-estado">Estado</label><select id="t-estado" data-ruta="estado">${Object.entries(ESTADOS_TORNEO).map(([k, v]) => html`<option value="${k}" ${t.estado === k ? raw('selected') : ''}>${v}</option>`)}</select></div>
+      </div>
+    </section>
+
+    <section class="panel pad seccion">
+      <h2 style="margin-bottom:6px">Equipos</h2>
+      <p class="muted chico">Marcá cuál es el nuestro: así se resalta en la tabla y se eligen nuestros jugadores al cargar resultados.</p>
+      ${t.equipos.map((e, i) => html`<div class="acciones" style="margin-bottom:8px;flex-wrap:nowrap">
+        <input type="text" data-ruta="equipos.${i}.nombre" value="${e.nombre}" aria-label="Nombre del equipo ${i + 1}" placeholder="Nombre del equipo">
+        <label class="check" style="white-space:nowrap"><input type="radio" name="propio" data-propio="${i}" ${e.propio ? raw('checked') : ''}> Es el nuestro</label>
+        <button type="button" class="icono-btn peligro" data-quitar-equipo="${i}" aria-label="Quitar equipo">${icono('borrar')}</button>
+      </div>`)}
+      <div class="campo" style="margin-top:14px"><label for="t-varios">Agregar equipos (uno por renglón)</label><textarea id="t-varios" rows="3" placeholder="Los Teros&#10;Las Lengas"></textarea></div>
+      <button type="button" class="btn sec chico" data-accion="agregar-equipos">${icono('mas_signo')}Agregar</button>
+    </section>
+
+    <section class="panel pad seccion">
+      <h2 style="margin-bottom:6px">Partidos de cada serie</h2>
+      <p class="muted chico">Lo que se juega en cada fecha entre dos equipos.</p>
+      ${t.formato.map((f, i) => html`<div class="acciones" style="margin-bottom:8px;flex-wrap:nowrap">
+        <input type="text" data-ruta="formato.${i}.nombre" value="${f.nombre}" aria-label="Nombre del partido ${i + 1}">
+        <select data-ruta="formato.${i}.modalidad" aria-label="Modalidad" style="max-width:160px">${Object.entries(MODALIDADES).map(([k, v]) => html`<option value="${k}" ${f.modalidad === k ? raw('selected') : ''}>${v}</option>`)}</select>
+        <button type="button" class="icono-btn peligro" data-quitar-formato="${i}" aria-label="Quitar partido">${icono('borrar')}</button>
+      </div>`)}
+      <button type="button" class="btn sec chico" data-accion="agregar-formato">${icono('mas_signo')}Agregar partido</button>
+    </section>
+
+    <section class="panel pad seccion">
+      <h2 style="margin-bottom:6px">Puntos</h2>
+      <div class="fila-campos dos">
+        <div class="campo"><label for="p-pg">Por partido ganado</label><input type="number" id="p-pg" data-ruta="puntos.partidoGanado" value="${t.puntos.partidoGanado}" step="0.5"></div>
+        <div class="campo"><label for="p-sg">Por serie ganada</label><input type="number" id="p-sg" data-ruta="puntos.serieGanada" value="${t.puntos.serieGanada}" step="0.5"></div>
+        <div class="campo"><label for="p-se">Por serie empatada</label><input type="number" id="p-se" data-ruta="puntos.serieEmpatada" value="${t.puntos.serieEmpatada}" step="0.5"><span class="ayuda">Solo si hay series con cantidad par de partidos o suspendidas.</span></div>
+        <div class="campo"><label for="p-sp">Por serie perdida</label><input type="number" id="p-sp" data-ruta="puntos.seriePerdida" value="${t.puntos.seriePerdida}" step="0.5"></div>
+      </div>
+    </section>
+
+    <section class="panel pad seccion">
+      <h2 style="margin-bottom:6px">Fixture</h2>
+      <p class="muted chico">Generalo automático (todos contra todos) o cargá las series a mano.</p>
+      <div class="fila-campos tres" style="align-items:end">
+        <div class="campo"><label for="fx-inicio">Primera fecha</label><input type="date" id="fx-inicio" value="${t.series[0]?.dia || ''}"></div>
+        <div class="campo"><label for="fx-dias">Días entre fechas</label><input type="number" id="fx-dias" value="7" min="1"></div>
+        <div class="campo"><label class="check"><input type="checkbox" id="fx-vuelta"> Ida y vuelta</label></div>
+      </div>
+      <button type="button" class="btn sec" data-accion="generar-fixture">Generar fixture</button>
+
+      <div style="margin-top:18px">
+        <div class="serie-edit-cab"><span>Fecha</span><span>Día</span><span>Local</span><span>Visitante</span><span></span></div>
+        ${series.map(({ s, i }) => {
+          const r = resultadoSerie(t, s);
+          return html`<div class="serie-edit">
+            <input class="f" type="number" min="1" data-ruta="series.${i}.fecha" value="${s.fecha}" aria-label="Número de fecha">
+            <input class="d" type="date" data-ruta="series.${i}.dia" value="${s.dia}" aria-label="Día">
+            <select class="l" data-ruta="series.${i}.localId" aria-label="Local">${opcEq(s.localId)}</select>
+            <select class="v" data-ruta="series.${i}.visitanteId" aria-label="Visitante">${opcEq(s.visitanteId)}</select>
+            <span class="x"><button type="button" class="icono-btn peligro" data-quitar-serie="${i}" aria-label="Quitar serie">${icono('borrar')}</button>
+              ${r.empezada ? html`<span class="muted chico num">${r.l}–${r.v}</span>` : ''}</span>
+          </div>`;
+        })}
+      </div>
+      <button type="button" class="btn sec chico" data-accion="agregar-serie" style="margin-top:10px">${icono('mas_signo')}Agregar serie</button>
+    </section>
+
+    <div class="acciones seccion">
+      <button class="btn" type="button" data-accion="guardar-torneo">Guardar torneo</button>
+      <a class="btn sec" href="${t._nuevo ? '#/capitan' : `#/torneo/${t.id}`}">Cancelar</a>
+      ${t._nuevo ? '' : html`<button class="btn peligro" type="button" data-accion="borrar-torneo" style="margin-left:auto">${icono('borrar')}Borrar torneo</button>`}
+    </div>`;
+}
+
+const editorRuta = {
+  ruta: '/capitan/torneo/:id',
+  titulo: ({ params }) => (params.id === 'nuevo' ? 'Nuevo torneo' : `Editar ${torneo(params.id)?.nombre || 'torneo'}`),
+  volver: { href: '#/capitan', texto: 'Capitán' },
+  soloCapitan: true,
+  formulario: true,
+  render({ params }) {
+    // Cada vez que se entra al editor se parte de lo guardado.
+    if (params.id === 'nuevo') borradorTorneo = nuevoTorneo();
+    else {
+      const t = torneo(params.id);
+      if (!t) return html`<div class="vacio"><p>No encontramos ese torneo.</p></div>`;
+      borradorTorneo = structuredClone(t);
+    }
+    return html`<div id="editor-torneo">${editorTorneo(borradorTorneo)}</div>`;
+  },
+  montar(raiz, ctx) {
+    const cont = raiz.querySelector('#editor-torneo');
+    if (!cont) return;
+    const t = () => borradorTorneo;
+    const repintar = () => { cont.innerHTML = String(editorTorneo(t())); };
+    // Al renombrar un equipo, se actualizan las opciones del fixture sin repintar
+    // (repintar en el blur se "comería" el clic en otro botón).
+    enlazar(cont, borradorTorneo, (el) => {
+      const m = el.dataset.ruta?.match(/^equipos\.(\d+)\.nombre$/);
+      if (!m) return;
+      const eq = t().equipos[Number(m[1])];
+      cont.querySelectorAll(`option[value="${CSS.escape(eq.id)}"]`).forEach((o) => (o.textContent = eq.nombre || 'Sin nombre'));
+    });
+
+    cont.addEventListener('change', (e) => {
+      const r = e.target.closest('[data-propio]');
+      if (r) t().equipos.forEach((eq, i) => (eq.propio = i === Number(r.dataset.propio)));
+    });
+
+    cont.addEventListener('click', async (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const tt = t();
+      if (b.dataset.quitarEquipo != null) {
+        const eq = tt.equipos[Number(b.dataset.quitarEquipo)];
+        if (tt.series.some((s) => s.localId === eq.id || s.visitanteId === eq.id)) {
+          const ok = await confirmar({ titulo: `¿Quitar ${eq.nombre || 'este equipo'}?`, texto: 'Tiene series en el fixture. También se van a quitar esas series y sus resultados.', aceptar: 'Quitar', peligro: true });
+          if (!ok) return;
+          tt.series = tt.series.filter((s) => s.localId !== eq.id && s.visitanteId !== eq.id);
+        }
+        tt.equipos.splice(Number(b.dataset.quitarEquipo), 1);
+        repintar();
+      } else if (b.dataset.quitarFormato != null) {
+        tt.formato.splice(Number(b.dataset.quitarFormato), 1);
+        repintar();
+      } else if (b.dataset.quitarSerie != null) {
+        const s = tt.series[Number(b.dataset.quitarSerie)];
+        if (resultadoSerie(tt, s).empezada) {
+          const ok = await confirmar({ titulo: '¿Quitar esta serie?', texto: 'Ya tiene resultados cargados y se van a perder.', aceptar: 'Quitar', peligro: true });
+          if (!ok) return;
+        }
+        tt.series.splice(Number(b.dataset.quitarSerie), 1);
+        repintar();
+      } else if (b.dataset.accion === 'agregar-equipos') {
+        const nombres = cont.querySelector('#t-varios').value.split('\n').map((s) => s.trim()).filter(Boolean);
+        if (!nombres.length) return avisar('Escribí al menos un nombre.', 'error');
+        nombres.forEach((nombre) => tt.equipos.push({ id: 'e' + idCorto() + Math.random().toString(36).slice(2, 4), nombre, propio: false }));
+        repintar();
+      } else if (b.dataset.accion === 'agregar-formato') {
+        tt.formato.push({ id: 'P' + (tt.formato.length + 1) + idCorto().slice(-3), nombre: `Partido ${tt.formato.length + 1}`, modalidad: 'caballeros' });
+        repintar();
+      } else if (b.dataset.accion === 'agregar-serie') {
+        const ult = Math.max(0, ...tt.series.map((s) => s.fecha));
+        tt.series.push({ id: idCorto(), fecha: ult || 1, dia: '', localId: '', visitanteId: '', partidos: {} });
+        repintar();
+      } else if (b.dataset.accion === 'generar-fixture') {
+        const validos = tt.equipos.filter((x) => x.nombre.trim());
+        if (validos.length < 2) return avisar('Hacen falta al menos dos equipos.', 'error');
+        if (tt.series.length) {
+          const conRes = tt.series.filter((s) => resultadoSerie(tt, s).empezada).length;
+          const ok = await confirmar({
+            titulo: '¿Reemplazar el fixture?',
+            texto: conRes ? `Hay ${conRes} series con resultados y se van a perder.` : `Se reemplazan las ${tt.series.length} series actuales.`,
+            aceptar: 'Reemplazar', peligro: conRes > 0,
+          });
+          if (!ok) return;
+        }
+        tt.series = generarFixture(validos, {
+          idaYVuelta: cont.querySelector('#fx-vuelta').checked,
+          inicio: cont.querySelector('#fx-inicio').value,
+          diasEntreFechas: Number(cont.querySelector('#fx-dias').value) || 7,
+        });
+        repintar();
+        avisar(`Fixture listo: ${new Set(tt.series.map((s) => s.fecha)).size} fechas. Falta guardar.`);
+      } else if (b.dataset.accion === 'guardar-torneo') {
+        if (!tt.nombre.trim()) return avisar('Poné un nombre al torneo.', 'error');
+        if (tt.equipos.some((x) => !x.nombre.trim())) return avisar('Hay equipos sin nombre.', 'error');
+        if (tt.series.some((s) => !s.localId || !s.visitanteId || s.localId === s.visitanteId)) return avisar('Revisá el fixture: cada serie necesita dos equipos distintos.', 'error');
+        if (!tt.formato.length) return avisar('Agregá al menos un partido por serie.', 'error');
+        try {
+          const { _nuevo, ...limpio } = tt;
+          const guardado = await conBoton(b, () => api.guardarTorneo(limpio));
+          borradorTorneo = null;
+          delete cont.dataset.sucio;
+          avisar('Torneo guardado.');
+          ctx.ir(`/torneo/${guardado.id}`);
+        } catch (ex) { avisar(ex.message, 'error'); }
+      } else if (b.dataset.accion === 'borrar-torneo') {
+        const ok = await confirmar({ titulo: `¿Borrar ${tt.nombre}?`, texto: 'Se borran el fixture y todos sus resultados. No se puede deshacer (salvo con un respaldo).', aceptar: 'Borrar torneo', peligro: true });
+        if (!ok) return;
+        try { await api.borrarTorneo(tt.id); borradorTorneo = null; avisar('Torneo borrado.'); ctx.ir('/torneos'); } catch (ex) { avisar(ex.message, 'error'); }
+      }
+    });
+  },
+};
+
+export default [panel, editorRuta];

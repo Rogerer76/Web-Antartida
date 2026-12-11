@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs><clipPath id="r"><rect width="400" height="400" rx="80"/></clipPath></defs>
+  <g clip-path="url(#r)">
+    <rect width="400" height="400" fill="#6F9BDA"/>
+    <polygon points="0,110 220,30 400,120 314,196 290,150 140,148 84,206" fill="#F3F4F9"/>
+    <polygon points="0,110 84,206 140,148 290,150 314,196 400,120 400,280 300,300 0,330" fill="#C3C1DB"/>
+    <polygon points="300,300 400,280 400,400 326,400" fill="#A9A8CA"/>
+    <polygon points="0,330 300,300 326,400 0,400" fill="#3A4168"/>
+  </g>
+</svg>
