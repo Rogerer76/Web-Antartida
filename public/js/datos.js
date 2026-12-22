@@ -5,6 +5,7 @@
 
 import { createHandler, crearStoreLocal } from './core.js';
 import { datosDemo } from './demo.js';
+import { fotosEnMemoria } from './ui.js';
 
 // ── localStorage con red de seguridad ──
 const memoria = new Map();
@@ -41,6 +42,7 @@ function iniciarDemo(motivo) {
   const persist = {
     leer: (k) => almacen.leer(PREFIJO_DEMO + k),
     escribir: (k, v) => almacen.escribir(PREFIJO_DEMO + k, v),
+    borrar: (k) => almacen.borrar(PREFIJO_DEMO + k),
   };
   if (!persist.leer('jugadores')) sembrarDemo(persist);
   manejadorDemo = createHandler({ store: crearStoreLocal(persist), env: (k) => CLAVES_DEMO[k] });
@@ -59,6 +61,9 @@ function sembrarDemo(persist) {
 
 export function reiniciarDemo() {
   for (const k of ['jugadores', 'partidos', 'torneos', 'config']) almacen.borrar(PREFIJO_DEMO + k);
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIJO_DEMO + 'fotos/')) localStorage.removeItem(k);
+  } catch { /* sin localStorage */ }
 }
 
 // Decide si hay API real o corremos en demo.
@@ -105,13 +110,13 @@ export class ErrorApi extends Error {
   constructor(status, mensaje) { super(mensaje); this.status = status; }
 }
 
-async function llamar(metodo, ruta, cuerpo, { sinClave = false } = {}) {
+async function llamar(metodo, ruta, cuerpo, { sinClave = false, cache = 'no-store' } = {}) {
   const base = sesion.modo === 'demo' ? 'https://demo.local' : location.origin;
   const req = new Request(base + '/api' + ruta, {
     method: metodo,
     headers: { 'content-type': 'application/json', ...(sinClave ? {} : { 'x-clave': sesion.clave }) },
     body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
-    cache: 'no-store',
+    cache,
   });
   let res;
   try {
@@ -169,8 +174,35 @@ export const api = {
   guardarSerie: async (torneoId, serieId, partidos, dia) =>
     reemplazar('torneos', await llamar('PUT', `/torneos/${torneoId}/series/${serieId}`, { partidos, dia })),
   guardarConfig: async (cfg) => { estado.config = await llamar('PUT', '/config', cfg); return estado.config; },
+  subirFoto: async (id, foto) => reemplazar('jugadores', await llamar('PUT', `/fotos/${id}`, foto)),
+  borrarFoto: async (id) => reemplazar('jugadores', await llamar('DELETE', `/fotos/${id}`)),
   importar: (respaldo) => llamar('POST', '/importar', respaldo),
 };
+
+// ── fotos ──
+// Se piden con la clave (no van en la dirección) y quedan en memoria mientras
+// la pestaña está abierta; el navegador además las guarda en caché por versión.
+const pedidas = new Map();
+export function fotoDataUrl(id, version) {
+  const k = `${id}:${version}`;
+  if (fotosEnMemoria.has(k)) return Promise.resolve(fotosEnMemoria.get(k));
+  if (!pedidas.has(k)) {
+    pedidas.set(k, llamar('GET', `/fotos/${id}?v=${encodeURIComponent(version)}`, undefined, { cache: 'default' })
+      .then((f) => { const url = `data:${f.tipo};base64,${f.datos}`; fotosEnMemoria.set(k, url); return url; })
+      .finally(() => pedidas.delete(k)));
+  }
+  return pedidas.get(k);
+}
+
+// Completa las fotos de los avatares que quedaron en pantalla.
+export function cargarFotos(raiz = document) {
+  raiz.querySelectorAll('img[data-foto]:not([data-lista])').forEach((img) => {
+    img.dataset.lista = '1';
+    fotoDataUrl(img.dataset.foto, img.dataset.v)
+      .then((url) => { img.src = url; img.hidden = false; img.closest('.avatar')?.classList.add('con-foto'); })
+      .catch(() => { /* sin foto: quedan las iniciales */ });
+  });
+}
 
 // ── consultas frecuentes ──
 export const jugador = (id) => estado.jugadores.find((j) => j.id === id);

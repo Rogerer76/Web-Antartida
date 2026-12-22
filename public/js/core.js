@@ -19,7 +19,6 @@ export const ENCUESTA_POR_DEFECTO = [
   { id: 'idolo', etiqueta: 'Jugador o jugadora favorita', tipo: 'texto' },
   { id: 'disponibilidad', etiqueta: '¿Qué días podés jugar?', tipo: 'multiple', opciones: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'] },
   { id: 'talle', etiqueta: 'Talle de remera', tipo: 'opcion', opciones: ['XS', 'S', 'M', 'L', 'XL', 'XXL'] },
-  { id: 'celular', etiqueta: 'Celular', tipo: 'texto' },
   { id: 'cabala', etiqueta: 'Cábala antes de jugar', tipo: 'texto' },
   { id: 'comentarios', etiqueta: '¿Algo más que quieras contarle al capitán?', tipo: 'parrafo' },
 ];
@@ -31,6 +30,11 @@ export const FORMATO_SERIE_POR_DEFECTO = [
   { id: 'M2', nombre: 'Mixto 2', modalidad: 'mixto' },
   { id: 'D1', nombre: 'Damas', modalidad: 'damas' },
 ];
+
+// Datos básicos que solo ve el capitán (los jugadores pueden cargarlos, no leerlos).
+export const CAMPOS_PRIVADOS = ['dni', 'socioGeba'];
+// Ids que no pueden usarse como preguntas de la encuesta (ya son datos básicos).
+export const IDS_RESERVADOS = ['celular', 'dni', 'socio_geba', 'socioGeba', 'geba', 'foto', 'nacimiento'];
 
 export const PUNTOS_POR_DEFECTO = { partidoGanado: 1, serieGanada: 0, serieEmpatada: 0, seriePerdida: 0 };
 
@@ -47,13 +51,15 @@ const ID_VALIDO = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_BODY = 1_000_000;        // 1 MB para escrituras normales
 const MAX_IMPORT = 8_000_000;      // 8 MB para importar un respaldo
 const MAX_TEXTO = 4000;
+const MAX_FOTO_B64 = 500_000;      // ~370 KB de imagen (el navegador la achica antes a ~60 KB)
+const TIPOS_FOTO = ['image/jpeg', 'image/webp', 'image/png'];
 
 // ── utilidades ───────────────────────────────────────────────────────────────
 
-const json = (data, status = 200) =>
+const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra },
   });
 
 const error = (status, mensaje) => json({ error: mensaje }, status);
@@ -144,7 +150,7 @@ export function createHandler({ store, env }) {
 
   const coleccionVacia = () => ({ items: {} });
 
-  async function datosCompletos() {
+  async function datosCompletos(rol = 'capitan') {
     const [jugadores, partidos, torneos, config] = await Promise.all([
       leer('jugadores', coleccionVacia),
       leer('partidos', coleccionVacia),
@@ -152,7 +158,7 @@ export function createHandler({ store, env }) {
       leer('config', configPorDefecto),
     ]);
     return {
-      jugadores: Object.values(jugadores.items || {}),
+      jugadores: Object.values(jugadores.items || {}).map((j) => paraRol(j, rol)),
       partidos: Object.values(partidos.items || {}),
       torneos: Object.values(torneos.items || {}),
       config: { ...configPorDefecto(), ...config },
@@ -161,22 +167,41 @@ export function createHandler({ store, env }) {
 
   // ── validaciones por entidad ──
 
-  function validarJugador(body, id) {
+  const soloDigitos = (v) => String(v ?? '').replace(/\D/g, '');
+
+  function validarJugador(body, id, previo, rol) {
     const j = limpiar(body) || {};
     const nombre = String(j.nombre || '').trim();
     if (!nombre) throw new HttpError(400, 'El nombre es obligatorio.');
-    return {
+    const dni = soloDigitos(j.dni).slice(0, 10);
+    if (dni && (dni.length < 6 || dni.length > 9)) throw new HttpError(400, 'El DNI no parece válido. Escribilo sin puntos, por ejemplo 30123456.');
+    const out = {
       id,
       nombre,
       apellido: String(j.apellido || '').trim(),
       apodo: String(j.apodo || '').trim(),
       genero: j.genero === 'F' ? 'F' : 'M',
       nacimiento: /^\d{4}-\d{2}-\d{2}$/.test(j.nacimiento || '') ? j.nacimiento : '',
+      celular: String(j.celular || '').trim().slice(0, 30),
+      dni,
+      socioGeba: String(j.socioGeba || '').trim().slice(0, 20),
+      foto: previo?.foto || '', // la foto solo cambia por /api/fotos
       activo: j.activo !== false,
       ficha: j.ficha && typeof j.ficha === 'object' && !Array.isArray(j.ficha) ? j.ficha : {},
-      creado: j.creado || new Date().toISOString(),
+      creado: previo?.creado || j.creado || new Date().toISOString(),
       actualizado: new Date().toISOString(),
     };
+    // Un jugador no ve los datos privados: si los manda vacíos, se conservan los guardados.
+    if (rol !== 'capitan') for (const k of CAMPOS_PRIVADOS) if (!out[k] && previo?.[k]) out[k] = previo[k];
+    return out;
+  }
+
+  // Lo que recibe un jugador (no capitán): sin DNI ni Nº de socio, solo si están cargados.
+  function paraRol(j, rol) {
+    if (rol === 'capitan' || !j) return j;
+    const copia = { ...j, privados: {} };
+    for (const k of CAMPOS_PRIVADOS) { copia.privados[k] = Boolean(j[k]); copia[k] = ''; }
+    return copia;
   }
 
   const ref = (r) => {
@@ -322,7 +347,7 @@ export function createHandler({ store, env }) {
 
     if (recurso === 'datos' && m === 'GET') {
       const rol = exigir(req, 'jugador');
-      return json({ ...(await datosCompletos()), rol });
+      return json({ ...(await datosCompletos(rol)), rol });
     }
 
     if (recurso === 'config' && m === 'PUT') {
@@ -332,7 +357,7 @@ export function createHandler({ store, env }) {
         if (body.equipo) doc.equipo = { nombre: String(body.equipo.nombre || doc.equipo?.nombre || 'Antártida'), lema: String(body.equipo.lema || '') };
         if (Array.isArray(body.encuesta)) {
           doc.encuesta = body.encuesta
-            .filter((q) => q && ID_VALIDO.test(q.id) && String(q.etiqueta || '').trim())
+            .filter((q) => q && ID_VALIDO.test(q.id) && !IDS_RESERVADOS.includes(q.id) && String(q.etiqueta || '').trim())
             .map((q) => ({
               id: q.id,
               etiqueta: String(q.etiqueta).trim(),
@@ -364,6 +389,51 @@ export function createHandler({ store, env }) {
       return json({ ok: true });
     }
 
+    if (recurso === 'fotos' && id) {
+      if (!ID_VALIDO.test(id)) throw new HttpError(400, 'Identificador inválido.');
+      const rol = exigir(req, 'jugador');
+      const clave = `fotos/${id}`;
+
+      if (m === 'GET') {
+        const r = await store.getWithMetadata(clave, { type: 'json' });
+        if (!r?.data) throw new HttpError(404, 'Ese jugador no tiene foto.');
+        // Con ?v= la dirección cambia en cada foto nueva: se puede guardar en caché.
+        const cache = url.searchParams.get('v') ? { 'cache-control': 'private, max-age=31536000, immutable' } : {};
+        return json(r.data, 200, cache);
+      }
+
+      if (m === 'PUT') {
+        const body = await leerCuerpo(req);
+        const tipo = String(body.tipo || '');
+        const datos = String(body.datos || '');
+        if (!TIPOS_FOTO.includes(tipo)) throw new HttpError(400, 'La foto tiene que ser JPG, PNG o WebP.');
+        if (!datos || datos.length > MAX_FOTO_B64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(datos)) throw new HttpError(400, 'La foto es demasiado grande o está dañada.');
+        const existe = (await leer('jugadores', coleccionVacia)).items?.[id];
+        if (!existe) throw new HttpError(404, 'Primero guardá la ficha del jugador.');
+        await store.setJSON(clave, { tipo, datos });
+        const valor = await mutar('jugadores', coleccionVacia, (doc) => {
+          const j = doc.items[id];
+          if (!j) throw new HttpError(404, 'No encontramos a ese jugador.');
+          j.foto = Date.now().toString(36);
+          j.actualizado = new Date().toISOString();
+          return { doc, valor: j };
+        });
+        return json(paraRol(valor, rol));
+      }
+
+      if (m === 'DELETE') {
+        await store.delete(clave);
+        const valor = await mutar('jugadores', coleccionVacia, (doc) => {
+          const j = doc.items[id];
+          if (!j) throw new HttpError(404, 'No encontramos a ese jugador.');
+          j.foto = '';
+          j.actualizado = new Date().toISOString();
+          return { doc, valor: j };
+        });
+        return json(paraRol(valor, rol));
+      }
+    }
+
     if (COLECCIONES.includes(recurso) && id) {
       if (!ID_VALIDO.test(id)) throw new HttpError(400, 'Identificador inválido.');
 
@@ -386,18 +456,18 @@ export function createHandler({ store, env }) {
       }
 
       if (m === 'PUT') {
-        exigir(req, recurso === 'torneos' ? 'capitan' : 'jugador');
+        const rol = exigir(req, recurso === 'torneos' ? 'capitan' : 'jugador');
         const body = await leerCuerpo(req);
         const valor = await mutar(recurso, coleccionVacia, (doc) => {
           const previo = doc.items[id];
           let item;
-          if (recurso === 'jugadores') item = validarJugador({ ...body, creado: previo?.creado }, id);
+          if (recurso === 'jugadores') item = validarJugador(body, id, previo, rol);
           else if (recurso === 'partidos') item = validarPartido({ ...body, creado: previo?.creado }, id);
           else item = fusionarTorneo(body, id, previo);
           doc.items[id] = item;
           return { doc, valor: item };
         });
-        return json(valor);
+        return json(recurso === 'jugadores' ? paraRol(valor, rol) : valor);
       }
 
       if (m === 'DELETE') {
@@ -406,6 +476,7 @@ export function createHandler({ store, env }) {
           delete doc.items[id];
           return { doc, valor: true };
         });
+        if (recurso === 'jugadores') await store.delete(`fotos/${id}`).catch(() => {});
         return json({ ok: true });
       }
     }
@@ -427,10 +498,11 @@ export function createHandler({ store, env }) {
 // ── store en memoria / localStorage (tests y modo demo) ──────────────────────
 
 export function crearStoreLocal(persistencia) {
-  // persistencia: { leer(clave) -> string|null, escribir(clave, string) } u omitido (memoria)
+  // persistencia: { leer(clave), escribir(clave, string), borrar(clave) } u omitido (memoria)
   const memoria = new Map();
   const leerRaw = (k) => (persistencia ? persistencia.leer(k) : memoria.get(k) ?? null);
   const escribirRaw = (k, v) => (persistencia ? persistencia.escribir(k, v) : memoria.set(k, v));
+  const borrarRaw = (k) => (persistencia ? persistencia.borrar?.(k) : memoria.delete(k));
   return {
     async getWithMetadata(clave) {
       const raw = leerRaw(clave);
@@ -446,6 +518,9 @@ export function crearStoreLocal(persistencia) {
       const etag = `"${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}"`;
       escribirRaw(clave, JSON.stringify({ etag, data }));
       return { modified: true, etag };
+    },
+    async delete(clave) {
+      borrarRaw(clave);
     },
   };
 }

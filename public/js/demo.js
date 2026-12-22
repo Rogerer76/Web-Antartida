@@ -52,6 +52,10 @@ export function datosDemo() {
     return {
       id: `j${String(i + 1).padStart(2, '0')}`,
       nombre, apellido, apodo, genero,
+      celular: `11 5555-${String(100 + i * 7).padStart(4, '0')}`, // números ficticios
+      socioGeba: i % 6 === 5 ? '' : String(41000 + i * 137),
+      dni: '',
+      foto: '',
       nacimiento: i === 0 ? '1984-12-11' : `${anio}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`,
       activo: true,
       ficha,

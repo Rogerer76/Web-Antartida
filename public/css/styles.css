@@ -229,7 +229,7 @@ p { margin: 0 0 0.75em; }
 .campo > label, .campo > .etiqueta { font-weight: 500; font-size: var(--t-s); }
 .campo .ayuda { font-size: var(--t-xs); color: var(--pizarra); }
 .campo .req { color: var(--peligro); }
-input[type='text'], input[type='number'], input[type='date'], input[type='password'], input[type='search'], select, textarea {
+input[type='text'], input[type='tel'], input[type='number'], input[type='date'], input[type='password'], input[type='search'], select, textarea {
   width: 100%; min-height: 44px; padding: 10px 12px;
   border: 1px solid var(--linea); border-radius: var(--radio-s); background: var(--nieve);
 }
@@ -394,17 +394,36 @@ details.pregunta-edit[open] > summary { margin-bottom: 14px; padding-bottom: 12p
 .tarjeta-jugador .record { text-align: right; font-stretch: 80%; font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.2; }
 .tarjeta-jugador .record small { display: block; font-weight: 400; color: var(--pizarra); font-size: var(--t-xs); font-stretch: 100%; }
 
-.avatar { position: relative; width: 44px; height: 44px; flex: none; }
+.avatar { display: inline-block; position: relative; width: 44px; height: 44px; flex: none; vertical-align: middle; }
 .avatar svg { width: 100%; height: 100%; }
 .avatar span { position: absolute; inset: 0; display: grid; place-items: center; padding-top: 6px; font-weight: 700; font-size: 0.85rem; font-stretch: 110%; color: var(--abismo); }
-.avatar.grande { width: 84px; height: 84px; }
-.avatar.grande span { font-size: 1.5rem; padding-top: 12px; }
+.avatar.grande { width: 104px; height: 104px; }
+.avatar.grande span { font-size: 1.6rem; padding-top: 14px; }
+.avatar img.foto {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  clip-path: polygon(50% 4.5%, 93.2% 27.3%, 93.2% 72.7%, 50% 95.5%, 6.8% 72.7%, 6.8% 27.3%);
+}
+.avatar.con-foto > span { display: none; }
+
+/* Foto en la ficha */
+.foto-edit > span { flex: none; line-height: 0; }
+.foto-edit { display: flex; gap: 18px; align-items: center; margin-bottom: 20px; flex-wrap: wrap; }
+.foto-edit .acciones { margin-bottom: 6px; }
+.foto-edit .ayuda { font-size: var(--t-xs); color: var(--pizarra); margin: 0; max-width: 34ch; }
+
+/* Datos que solo ve el capitán */
+.bloque-privado { margin-top: 4px; padding: 14px 14px 2px; border-radius: var(--radio-m); background: var(--hielo); border: 1px dashed var(--glaciar); }
+.bloque-privado .tit { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--t-s); margin-bottom: 4px; }
+.bloque-privado .tit svg { width: 16px; height: 16px; color: var(--pizarra); }
+.bloque-privado > p { font-size: var(--t-xs); color: var(--pizarra); margin-bottom: 12px; }
 
 .ficha-cab { display: flex; gap: 16px; align-items: center; margin-bottom: 20px; }
-.ficha-datos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1px; background: var(--linea); border: 1px solid var(--linea); border-radius: var(--radio-m); overflow: hidden; }
-.ficha-datos div { background: var(--nieve); padding: 12px 14px; }
+.ficha-datos { display: flex; flex-wrap: wrap; gap: 1px; background: var(--linea); border: 1px solid var(--linea); border-radius: var(--radio-m); overflow: hidden; }
+.ficha-datos > div { flex: 1 1 150px; background: var(--nieve); padding: 12px 14px; }
 .ficha-datos dt { font-size: var(--t-xs); color: var(--pizarra); }
-.ficha-datos dd { margin: 2px 0 0; font-weight: 600; }
+.ficha-datos dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.ficha-datos dt svg { display: inline; width: 12px; height: 12px; vertical-align: -1px; margin-left: 2px; }
+.ficha-contacto dd a { color: inherit; }
 dl { margin: 0; }
 .otras-respuestas dt { font-size: var(--t-xs); color: var(--pizarra); margin-top: 12px; }
 .otras-respuestas dd { margin: 2px 0 0; }

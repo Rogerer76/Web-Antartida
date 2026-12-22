@@ -1,8 +1,8 @@
-import { html, raw, icono, avisar, confirmar, conBoton, descargarArchivo, hoyISO } from '../ui.js';
+import { html, raw, icono, avisar, confirmar, conBoton, descargarArchivo, hoyISO, formatoDni } from '../ui.js';
 import { estado, sesion, api, torneo, nombreJugador, cargarTodo, reiniciarDemo } from '../datos.js';
 import { idCorto, generarFixture, resultadoSerie, MODALIDADES } from '../stats.js';
 import { ESTADOS_TORNEO } from '../componentes.js';
-import { FORMATO_SERIE_POR_DEFECTO, PUNTOS_POR_DEFECTO } from '../core.js';
+import { FORMATO_SERIE_POR_DEFECTO, PUNTOS_POR_DEFECTO, IDS_RESERVADOS } from '../core.js';
 
 const TIPOS = { texto: 'Texto corto', parrafo: 'Texto largo', numero: 'Número', fecha: 'Fecha', opcion: 'Una opción', multiple: 'Varias opciones', escala: 'Escala del 1 al 5' };
 
@@ -79,12 +79,13 @@ function preguntaEditor(q, i, total) {
 }
 
 function tabEncuesta() {
-  borradorEncuesta = structuredClone(estado.config.encuesta || []);
+  // Celular, DNI, socio GEBA, etc. ahora son datos básicos: se sacan de la encuesta.
+  borradorEncuesta = structuredClone((estado.config.encuesta || []).filter((q) => !IDS_RESERVADOS.includes(q.id)));
   return html`<div class="panel pad seccion">
       <p style="margin:0 0 8px"><strong>Link para compartir con el equipo</strong></p>
       <div class="acciones"><input type="text" readonly value="${enlaceSitio('/mi-ficha')}" style="flex:1;min-width:220px" aria-label="Link de la encuesta">
         <button class="btn sec chico" type="button" data-copiar="${enlaceSitio('/mi-ficha')}">${icono('enlace')}Copiar</button></div>
-      <p class="muted chico" style="margin:8px 0 0">Cada jugador entra con la clave del equipo, elige su nombre (o se suma como nuevo) y responde. Nombre, apellido, apodo, fecha de nacimiento y si juega en caballeros o damas se piden siempre.</p>
+      <p class="muted chico" style="margin:8px 0 0">Cada jugador entra con la clave del equipo, elige su nombre (o se suma como nuevo) y responde. Los datos básicos se piden siempre y no hace falta agregarlos como preguntas: foto, nombre, apellido, apodo, fecha de nacimiento, celular, si juega en caballeros o damas, DNI y Nº de socio GEBA (estos dos últimos solo los ves vos).</p>
     </div>
     <div id="editor-encuesta">${borradorEncuesta.map((q, i) => preguntaEditor(q, i, borradorEncuesta.length))}</div>
     <p class="muted chico" style="margin-top:8px">Tocá una pregunta para editarla.</p>
@@ -153,7 +154,10 @@ function montarEncuesta(raiz, ctx) {
 
 function tabPlantel() {
   const js = [...estado.jugadores].sort((a, b) => nombreJugador(a, true).localeCompare(nombreJugador(b, true), 'es'));
-  const preguntas = estado.config.encuesta || [];
+  const preguntas = (estado.config.encuesta || []).filter((q) => !IDS_RESERVADOS.includes(q.id));
+  const activos = js.filter((j) => j.activo !== false);
+  const sinDni = activos.filter((j) => !j.dni).length;
+  const sinSocio = activos.filter((j) => !j.socioGeba).length;
   return html`<form class="panel pad seccion" id="form-alta">
       <h3 style="margin-bottom:12px">Sumar jugador</h3>
       <div class="fila-campos tres">
@@ -164,13 +168,21 @@ function tabPlantel() {
       <button class="btn" type="submit">Sumar al plantel</button>
       <p class="muted chico" style="margin:10px 0 0">Después cada uno completa su ficha desde la encuesta.</p>
     </form>
+    <div class="panel pad seccion">
+      <h3 style="margin-bottom:6px">Planilla para la inscripción</h3>
+      <p class="muted chico">Apellido, nombre, DNI, Nº de socio GEBA, celular, fecha de nacimiento y categoría de los ${activos.length} jugadores activos, en un archivo que abre Excel o Google Sheets.
+        ${sinDni || sinSocio ? html`Faltan cargar ${[sinDni && `${sinDni} DNI`, sinSocio && `${sinSocio} números de socio`].filter(Boolean).join(' y ')}.` : 'Están todos los datos cargados.'}</p>
+      <button class="btn sec" type="button" data-accion="planilla">${icono('descargar')}Descargar planilla</button>
+    </div>
     <div class="tabla-wrap panel"><table class="tabla">
-      <thead><tr><th class="izq">Jugador</th><th class="izq">Juega en</th><th>Encuesta</th><th>Activo</th><th><span class="sr">Acciones</span></th></tr></thead>
+      <thead><tr><th class="izq">Jugador</th><th class="izq">Juega en</th><th class="izq opt">DNI</th><th class="izq opt">Socio GEBA</th><th>Encuesta</th><th>Activo</th><th><span class="sr">Acciones</span></th></tr></thead>
       <tbody>${js.map((j) => {
         const resp = preguntas.filter((q) => { const v = j.ficha?.[q.id]; return v !== undefined && v !== '' && !(Array.isArray(v) && !v.length); }).length;
         return html`<tr data-jugador="${j.id}">
           <td class="izq equipo"><a href="#/jugador/${j.id}" style="color:inherit">${nombreJugador(j, true)}</a></td>
           <td class="izq"><select data-campo="genero" aria-label="Juega en" style="min-height:36px;padding:4px 30px 4px 10px"><option value="M" ${j.genero === 'M' ? raw('selected') : ''}>Caballeros</option><option value="F" ${j.genero === 'F' ? raw('selected') : ''}>Damas</option></select></td>
+          <td class="izq opt">${j.dni ? formatoDni(j.dni) : html`<span class="muted">—</span>`}</td>
+          <td class="izq opt">${j.socioGeba || html`<span class="muted">—</span>`}</td>
           <td>${resp}/${preguntas.length}</td>
           <td><input type="checkbox" data-campo="activo" ${j.activo !== false ? raw('checked') : ''} aria-label="Activo" style="width:18px;height:18px;accent-color:var(--abismo)"></td>
           <td><span class="acciones" style="justify-content:flex-end;flex-wrap:nowrap">
@@ -181,7 +193,21 @@ function tabPlantel() {
     <p class="muted chico" style="margin-top:10px">Para alguien que dejó el equipo conviene desmarcar “Activo” en vez de borrarlo: así sus partidos siguen contando en el historial.</p>`;
 }
 
+// CSV con punto y coma y BOM: Excel en español lo abre con acentos y columnas bien.
+function planillaCSV() {
+  const celda = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const filas = estado.jugadores
+    .filter((j) => j.activo !== false)
+    .sort((a, b) => (a.apellido || a.nombre).localeCompare(b.apellido || b.nombre, 'es'))
+    .map((j) => [j.apellido, j.nombre, j.dni ? formatoDni(j.dni) : '', j.socioGeba, j.celular || j.ficha?.celular || '', j.nacimiento ? j.nacimiento.split('-').reverse().join('/') : '', j.genero === 'F' ? 'Damas' : 'Caballeros']);
+  const cab = ['Apellido', 'Nombre', 'DNI', 'Nº socio GEBA', 'Celular', 'Fecha de nacimiento', 'Juega en'];
+  return '\ufeff' + [cab, ...filas].map((f) => f.map(celda).join(';')).join('\r\n');
+}
+
 function montarPlantel(raiz, ctx) {
+  raiz.querySelector('[data-accion=planilla]').addEventListener('click', () => {
+    descargarArchivo(`antartida-plantel-${hoyISO()}.csv`, planillaCSV(), 'text/csv;charset=utf-8');
+  });
   const form = raiz.querySelector('#form-alta');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -244,7 +270,7 @@ function montarEquipo(raiz, ctx) {
 function tabRespaldo() {
   return html`<div class="panel pad seccion">
       <h3 style="margin-bottom:8px">Descargar respaldo</h3>
-      <p class="muted chico">Un archivo con todo: jugadores, fichas, partidos, torneos y la encuesta. Conviene bajarlo al terminar cada torneo.</p>
+      <p class="muted chico">Un archivo con todo: jugadores, fichas, partidos, torneos y la encuesta. Conviene bajarlo al terminar cada torneo. Las fotos no van en el respaldo.</p>
       <button class="btn" type="button" data-accion="exportar">${icono('descargar')}Descargar respaldo</button>
     </div>
     <div class="panel pad seccion">

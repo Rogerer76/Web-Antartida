@@ -1,7 +1,11 @@
 import { html, raw, icono, avatar, avisar, conBoton } from '../ui.js';
 import { estado, sesion, api, jugador, jugadoresActivos, nombreJugador, definirYo, esCapitan } from '../datos.js';
 import { idCorto } from '../stats.js';
+import { IDS_RESERVADOS } from '../core.js';
 import { campoPregunta, leerPregunta } from '../componentes.js';
+
+// Preguntas de la encuesta (sin las que ahora son datos básicos, como "Celular").
+export const preguntasEncuesta = () => (estado.config.encuesta || []).filter((q) => !IDS_RESERVADOS.includes(q.id));
 
 function elegirQuienSos() {
   const js = jugadoresActivos();
@@ -16,12 +20,35 @@ function elegirQuienSos() {
   </section>`;
 }
 
+// Campo privado: el capitán ve el valor; un jugador solo ve si ya está cargado.
+function campoPrivado(id, etiqueta, j, { placeholder, inputmode }) {
+  const cargado = !esCapitan() && j.privados?.[id];
+  return html`<div class="campo"><label for="${id}">${etiqueta}</label>
+    <input type="text" id="${id}" name="${id}" value="${esCapitan() ? j[id] || '' : ''}" ${inputmode ? raw(`inputmode="${inputmode}"`) : ''} autocomplete="off"
+      placeholder="${cargado ? 'Ya está cargado. Escribí otro solo para cambiarlo.' : placeholder}">
+    ${cargado ? html`<span class="ayuda">Ya está cargado.</span>` : ''}</div>`;
+}
+
 function formulario(j, { nuevo }) {
-  j ||= { nombre: '', apellido: '', apodo: '', genero: '', nacimiento: '', ficha: {} };
-  const preguntas = estado.config.encuesta || [];
+  j ||= { nombre: '', apellido: '', apodo: '', genero: '', nacimiento: '', celular: '', dni: '', socioGeba: '', ficha: {} };
+  const celular = j.celular || j.ficha?.celular || '';
+  const preguntas = preguntasEncuesta();
   return html`<form id="form-ficha" novalidate>
     <section class="panel pad seccion">
       <h2 style="margin-bottom:16px">Datos básicos</h2>
+
+      <div class="foto-edit">
+        <span id="foto-vista">${avatar(j, true)}</span>
+        <div>
+          <div class="acciones">
+            <button type="button" class="btn sec chico" data-accion="elegir-foto">${icono('camara')}${j.foto ? 'Cambiar foto' : 'Subir foto'}</button>
+            <button type="button" class="enlace-btn chico ${j.foto ? '' : 'oculto'}" data-accion="quitar-foto">Quitar foto</button>
+          </div>
+          <p class="ayuda">Una foto de tu cara, de frente y con buena luz. Se recorta cuadrada y se achica sola.</p>
+          <input type="file" id="foto-archivo" accept="image/*" class="oculto" aria-label="Foto de la cara">
+        </div>
+      </div>
+
       <div class="fila-campos dos">
         <div class="campo"><label for="nombre">Nombre <span class="req" aria-hidden="true">*</span></label><input type="text" id="nombre" name="nombre" value="${j.nombre}" required autocomplete="given-name"></div>
         <div class="campo"><label for="apellido">Apellido</label><input type="text" id="apellido" name="apellido" value="${j.apellido}" autocomplete="family-name"></div>
@@ -30,13 +57,25 @@ function formulario(j, { nuevo }) {
         <div class="campo"><label for="apodo">Apodo en la cancha</label><input type="text" id="apodo" name="apodo" value="${j.apodo}"></div>
         <div class="campo"><label for="nacimiento">Fecha de nacimiento</label><input type="date" id="nacimiento" name="nacimiento" value="${j.nacimiento}"><span class="ayuda">Para saludarte en tu cumpleaños.</span></div>
       </div>
-      <fieldset class="campo"><legend class="etiqueta">Juega en <span class="req" aria-hidden="true">*</span></legend>
-        <span class="ayuda" style="margin-top:-6px;margin-bottom:6px">Sirve para armar las parejas de caballeros, damas y mixto.</span>
-        <div class="opciones">
-          <label><input type="radio" name="genero" value="M" ${j.genero === 'M' ? raw('checked') : ''} required>Caballeros</label>
-          <label><input type="radio" name="genero" value="F" ${j.genero === 'F' ? raw('checked') : ''}>Damas</label>
+      <div class="fila-campos dos">
+        <div class="campo"><label for="celular">Celular</label><input type="tel" id="celular" name="celular" value="${celular}" autocomplete="tel" placeholder="Ej.: 11 5555-1234"><span class="ayuda">Lo ve todo el equipo, para coordinar partidos.</span></div>
+        <fieldset class="campo"><legend class="etiqueta">Juega en <span class="req" aria-hidden="true">*</span></legend>
+          <div class="opciones">
+            <label><input type="radio" name="genero" value="M" ${j.genero === 'M' ? raw('checked') : ''} required>Caballeros</label>
+            <label><input type="radio" name="genero" value="F" ${j.genero === 'F' ? raw('checked') : ''}>Damas</label>
+          </div>
+          <span class="ayuda">Para armar las parejas de caballeros, damas y mixto.</span>
+        </fieldset>
+      </div>
+
+      <div class="bloque-privado">
+        <p class="tit">${icono('candado')}Para la inscripción al torneo</p>
+        <p>Estos datos solo los ve el capitán.</p>
+        <div class="fila-campos dos">
+          ${campoPrivado('dni', 'DNI', j, { placeholder: 'Sin puntos, ej.: 30123456', inputmode: 'numeric' })}
+          ${campoPrivado('socioGeba', 'Nº de socio GEBA', j, { placeholder: 'Como figura en el carnet' })}
         </div>
-      </fieldset>
+      </div>
     </section>
     ${preguntas.length ? html`<section class="panel pad seccion">
       <h2 style="margin-bottom:16px">Tu juego</h2>
@@ -49,39 +88,107 @@ function formulario(j, { nuevo }) {
   </form>`;
 }
 
+// Recorta al centro en cuadrado y achica a 480 px en JPG (~40–80 KB).
+async function prepararFoto(archivo) {
+  const url = URL.createObjectURL(archivo);
+  try {
+    const img = await new Promise((ok, mal) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => mal(new Error('No pudimos leer esa imagen. Probá con una foto JPG o PNG.'));
+      i.src = url;
+    });
+    const lado = Math.min(img.naturalWidth, img.naturalHeight);
+    if (lado < 80) throw new Error('La foto es muy chica. Probá con otra.');
+    const salida = Math.min(480, lado);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = salida;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) / 2, lado, lado, 0, 0, salida, salida);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    return { tipo: 'image/jpeg', datos: dataUrl.split(',')[1], dataUrl };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function montarFormulario(raiz, ctx, existente, { esPropia }) {
   const form = raiz.querySelector('#form-ficha');
   if (!form) return;
+  let fotoNueva = null;
+  let quitarFoto = false;
+  const archivo = form.querySelector('#foto-archivo');
+  const vista = form.querySelector('#foto-vista');
+  const btnQuitar = form.querySelector('[data-accion=quitar-foto]');
+  const btnElegir = form.querySelector('[data-accion=elegir-foto]');
+
   form.addEventListener('input', () => (form.dataset.sucio = '1'));
+  btnElegir.addEventListener('click', () => archivo.click());
+  archivo.addEventListener('change', async () => {
+    const f = archivo.files[0];
+    archivo.value = '';
+    if (!f) return;
+    try {
+      fotoNueva = await prepararFoto(f);
+      quitarFoto = false;
+      vista.innerHTML = String(html`<span class="avatar grande con-foto" aria-hidden="true"><img class="foto" src="${fotoNueva.dataUrl}" alt=""></span>`);
+      btnQuitar.classList.remove('oculto');
+      btnElegir.lastChild.textContent = 'Cambiar foto';
+      form.dataset.sucio = '1';
+      avisar('Foto lista. Se sube al guardar la ficha.');
+    } catch (ex) { avisar(ex.message, 'error'); }
+  });
+  btnQuitar.addEventListener('click', () => {
+    fotoNueva = null;
+    quitarFoto = Boolean(existente?.foto);
+    vista.innerHTML = String(avatar({ ...(existente || {}), foto: '' }, true));
+    btnQuitar.classList.add('oculto');
+    btnElegir.lastChild.textContent = 'Subir foto';
+    form.dataset.sucio = '1';
+  });
+
   form.querySelector('[data-accion=no-soy]')?.addEventListener('click', () => {
     definirYo('');
     ctx.ir('/mi-ficha');
   });
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const nombre = form.nombre.value.trim();
     const genero = form.querySelector('input[name=genero]:checked')?.value;
     if (!nombre) { form.nombre.focus(); return avisar('Falta el nombre.', 'error'); }
     if (!genero) return avisar('Elegí si jugás en caballeros o damas.', 'error');
+    const dni = form.dni.value.replace(/\D/g, '');
+    if (dni && (dni.length < 6 || dni.length > 9)) { form.dni.focus(); return avisar('Revisá el DNI: escribilo sin puntos, por ejemplo 30123456.', 'error'); }
     const fichaNueva = { ...(existente?.ficha || {}) };
-    for (const q of estado.config.encuesta || []) {
+    for (const q of preguntasEncuesta()) {
       const v = leerPregunta(form, q);
       if (q.requerido && (v === '' || (Array.isArray(v) && !v.length))) return avisar(`Falta responder: ${q.etiqueta}`, 'error');
       fichaNueva[q.id] = v;
     }
+    const celular = form.celular.value.trim();
+    if (celular) delete fichaNueva.celular; // ya no vive en la encuesta
+    const { privados, ...base } = existente || {};
     const j = {
-      ...(existente || {}),
+      ...base,
       id: existente?.id || idCorto(),
       nombre,
       apellido: form.apellido.value.trim(),
       apodo: form.apodo.value.trim(),
       nacimiento: form.nacimiento.value,
+      celular,
+      dni,
+      socioGeba: form.socioGeba.value.trim(),
       genero,
       activo: existente?.activo !== false,
       ficha: fichaNueva,
     };
+    const boton = form.querySelector('button[type=submit]');
     try {
-      const guardado = await conBoton(form.querySelector('button[type=submit]'), () => api.guardarJugador(j));
+      let guardado = await conBoton(boton, () => api.guardarJugador(j));
+      if (fotoNueva) guardado = await conBoton(boton, () => api.subirFoto(guardado.id, { tipo: fotoNueva.tipo, datos: fotoNueva.datos }));
+      else if (quitarFoto) guardado = await conBoton(boton, () => api.borrarFoto(guardado.id));
       delete form.dataset.sucio;
       if (esPropia) definirYo(guardado.id);
       avisar(esPropia ? '¡Listo! Tu ficha quedó guardada.' : 'Ficha guardada.');

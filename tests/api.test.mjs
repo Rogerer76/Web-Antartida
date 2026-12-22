@@ -103,6 +103,60 @@ r = await call('GET', '/datos', null, 'capi123');
 assert.equal(r.data.partidos.length, 0);
 assert.equal(r.data.jugadores.length, 2);
 
+// Datos básicos privados: el jugador los carga pero no los ve; el capitán sí
+r = await call('PUT', '/jugadores/j1', { nombre: 'Ana', genero: 'F', celular: '11 5555-0101', dni: '30.123.456', socioGeba: 'G-4821' }, 'raqueta');
+assert.equal(r.status, 200, JSON.stringify(r.data));
+assert.equal(r.data.dni, '', 'el jugador no debería recibir el DNI');
+assert.equal(r.data.privados.dni, true);
+assert.equal(r.data.celular, '11 5555-0101');
+r = await call('GET', '/datos', null, 'raqueta');
+const anaJugador = r.data.jugadores.find((j) => j.id === 'j1');
+assert.equal(anaJugador.dni, ''); assert.equal(anaJugador.socioGeba, ''); assert.equal(anaJugador.privados.socioGeba, true);
+r = await call('GET', '/datos', null, 'capi123');
+const anaCapitan = r.data.jugadores.find((j) => j.id === 'j1');
+assert.equal(anaCapitan.dni, '30123456'); assert.equal(anaCapitan.socioGeba, 'G-4821');
+// Un jugador que guarda sin DNI no lo borra
+await call('PUT', '/jugadores/j1', { nombre: 'Ana', genero: 'F', dni: '' }, 'raqueta');
+r = await call('GET', '/datos', null, 'capi123');
+assert.equal(r.data.jugadores.find((j) => j.id === 'j1').dni, '30123456');
+// El capitán sí puede borrarlo
+await call('PUT', '/jugadores/j1', { ...anaCapitan, dni: '' }, 'capi123');
+r = await call('GET', '/datos', null, 'capi123');
+assert.equal(r.data.jugadores.find((j) => j.id === 'j1').dni, '');
+r = await call('PUT', '/jugadores/j1', { nombre: 'Ana', dni: '12' }, 'raqueta');
+assert.equal(r.status, 400, 'DNI demasiado corto');
+// Público: sin datos de jugadores
+r = await call('GET', '/publico');
+assert.equal(JSON.stringify(r.data).includes('5555'), false);
+
+// Fotos
+const pixel = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==';
+r = await call('PUT', '/fotos/j1', { tipo: 'image/jpeg', datos: pixel });
+assert.equal(r.status, 401, 'sin clave no se sube');
+r = await call('PUT', '/fotos/noexiste', { tipo: 'image/jpeg', datos: pixel }, 'raqueta');
+assert.equal(r.status, 404);
+r = await call('PUT', '/fotos/j1', { tipo: 'image/gif', datos: pixel }, 'raqueta');
+assert.equal(r.status, 400);
+r = await call('PUT', '/fotos/j1', { tipo: 'image/jpeg', datos: 'no es base64 !!' }, 'raqueta');
+assert.equal(r.status, 400);
+r = await call('PUT', '/fotos/j1', { tipo: 'image/jpeg', datos: pixel }, 'raqueta');
+assert.equal(r.status, 200, JSON.stringify(r.data));
+assert.ok(r.data.foto, 'el jugador queda con versión de foto');
+const version = r.data.foto;
+r = await call('GET', `/fotos/j1?v=${version}`, null, 'raqueta');
+assert.equal(r.data.datos, pixel);
+// Editar la ficha no pisa la foto
+r = await call('PUT', '/jugadores/j1', { nombre: 'Ana', genero: 'F', foto: '' }, 'raqueta');
+assert.equal(r.data.foto, version);
+r = await call('DELETE', '/fotos/j1', null, 'raqueta');
+assert.equal(r.data.foto, '');
+r = await call('GET', '/fotos/j1', null, 'raqueta');
+assert.equal(r.status, 404);
+
+// La encuesta no acepta preguntas con ids de datos básicos
+r = await call('PUT', '/config', { encuesta: [{ id: 'celular', etiqueta: 'Celular', tipo: 'texto' }, { id: 'q2', etiqueta: 'Otra', tipo: 'texto' }] }, 'capi123');
+assert.deepEqual(r.data.encuesta.map((q) => q.id), ['q2']);
+
 // Sin claves configuradas
 const sinClaves = createHandler({ store, env: () => '' });
 const res = await sinClaves(new Request('https://x.test/api/datos', { headers: { 'x-clave': 'x' } }));

@@ -43,6 +43,8 @@ const P = {
   descargar: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   tabla: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 4v16"/>',
   torta: '<path d="M4 21h16M5 21v-7h14v7M8 14v-3M12 14v-3M16 14v-3M8 8v-.5M12 8v-.5M16 8v-.5"/>',
+  candado: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  camara: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   enlace: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
 };
 export const icono = (n) =>
@@ -79,12 +81,18 @@ export const facetas = () =>
   <polygon points="1012,52 1040,96 905,34 960,0" fill="#6f9bda" opacity=".55"/>
 </svg>`);
 
-// Avatar: facetas del escudo con las iniciales.
+// Fotos ya descargadas (clave "id:versión" → data URL). Las completa datos.js.
+export const fotosEnMemoria = new Map();
+
+// Avatar: facetas del escudo con las iniciales, o la foto recortada en hexágono.
 export function avatar(j, grande = false) {
   const ini = iniciales(j);
-  return html`<span class="avatar ${grande ? 'grande' : ''}" aria-hidden="true">
+  const lista = j?.foto ? fotosEnMemoria.get(`${j.id}:${j.foto}`) : null;
+  return html`<span class="avatar ${grande ? 'grande' : ''} ${lista ? 'con-foto' : ''}" aria-hidden="true">
     <svg viewBox="0 0 44 44"><polygon points="22,2 41,12 41,32 22,42 3,32 3,12" fill="${j?.genero === 'F' ? '#c3c1db' : '#d6e2f5'}"/><polygon points="3,12 22,2 41,12 31,17 22,12 12,17" fill="#f3f4f9"/></svg>
-    <span>${ini}</span></span>`;
+    <span>${ini}</span>
+    ${j?.foto ? (lista ? html`<img class="foto" src="${lista}" alt="">` : html`<img class="foto" data-foto="${j.id}" data-v="${j.foto}" alt="" hidden>`) : ''}
+  </span>`;
 }
 
 export function iniciales(j) {
@@ -128,6 +136,7 @@ export function edad(nacimiento) {
 }
 
 export const pct = (x) => `${Math.round(x * 100)}%`;
+export const formatoDni = (d) => String(d || '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 // ── Avisos ──
 let toastTimer;

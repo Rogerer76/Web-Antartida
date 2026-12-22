@@ -1,7 +1,7 @@
 // Arranque, sesión, navegación y enrutador.
 import secciones from './sections/index.js';
 import { html, raw, icono, escudo, marcaChica, facetas, avisar } from './ui.js';
-import { sesion, estado, detectarModo, ingresar, cargarTodo, cerrarSesion, esCapitan, ErrorApi } from './datos.js';
+import { sesion, estado, detectarModo, ingresar, cargarTodo, cerrarSesion, esCapitan, ErrorApi, cargarFotos } from './datos.js';
 
 const raiz = document.getElementById('app');
 let rutaAnterior = '';
@@ -198,6 +198,7 @@ async function rutear() {
   raiz.innerHTML = String(shell({ seccion, ctx, cuerpo }));
   enlazarShell();
   if (!(seccion.soloCapitan && !esCapitan())) seccion.montar?.(document.getElementById('contenido'), ctx);
+  cargarFotos(document.getElementById('contenido'));
   if (ruta !== rutaAnterior) {
     window.scrollTo(0, 0);
     if (rutaAnterior) document.querySelector('.banda h1')?.focus?.();

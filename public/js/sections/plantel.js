@@ -1,7 +1,8 @@
-import { html, raw, icono, avatar, edad, aFecha, nombreMes, pct } from '../ui.js';
+import { html, raw, icono, avatar, edad, aFecha, nombreMes, pct, formatoDni } from '../ui.js';
 import { estado, sesion, jugador, jugadoresActivos, nombreJugador, nombreRef, esCapitan } from '../datos.js';
 import { partidosNormalizados, filtrar, statsJugador, listaCompaneros, MODALIDADES } from '../stats.js';
 import { tarjetaJugador, listaPartidos, medidor, figuraGanados, forma, textoRespuesta } from '../componentes.js';
+import { preguntasEncuesta } from './mi-ficha.js';
 
 const lista = {
   ruta: '/plantel',
@@ -33,6 +34,23 @@ const lista = {
   },
 };
 
+// Celular para todos; DNI y Nº de socio GEBA solo para el capitán.
+function contacto(j, esYo) {
+  const celular = j.celular || j.ficha?.celular || '';
+  const filas = [];
+  if (celular) filas.push(html`<div><dt>Celular</dt><dd><a href="tel:${celular.replace(/[^\d+]/g, '')}">${celular}</a></dd></div>`);
+  if (esCapitan()) {
+    filas.push(html`<div><dt>DNI ${icono('candado')}</dt><dd>${j.dni ? formatoDni(j.dni) : html`<span class="muted">Sin cargar</span>`}</dd></div>`);
+    filas.push(html`<div><dt>Nº de socio GEBA ${icono('candado')}</dt><dd>${j.socioGeba || html`<span class="muted">Sin cargar</span>`}</dd></div>`);
+  } else if (esYo) {
+    const faltan = [!j.privados?.dni && 'DNI', !j.privados?.socioGeba && 'Nº de socio GEBA'].filter(Boolean);
+    filas.push(html`<div><dt>Para la inscripción ${icono('candado')}</dt><dd>${faltan.length ? html`<span class="muted">Falta: ${faltan.join(' y ')}</span>` : 'DNI y Nº de socio cargados'}</dd></div>`);
+  }
+  if (!filas.length) return '';
+  return html`<section class="seccion"><div class="seccion-cab"><h2>Contacto</h2>${esCapitan() ? html`<span class="muted chico">Los datos con candado solo los ves vos</span>` : ''}</div>
+    <dl class="ficha-datos ficha-contacto">${filas}</dl></section>`;
+}
+
 function aniosDe(ps) {
   return [...new Set(ps.map((p) => String(p.fecha).slice(0, 4)))].sort().reverse();
 }
@@ -61,7 +79,7 @@ const ficha = {
     const origen = query.get('origen') || '';
     const ps = filtrar(todos, { anio, origen });
     const s = statsJugador(j.id, ps);
-    const preguntas = estado.config.encuesta || [];
+    const preguntas = preguntasEncuesta();
     const respondidas = preguntas.filter((q) => textoRespuesta(q, j.ficha?.[q.id]));
     const destacadas = respondidas.filter((q) => q.enFicha);
     const otras = respondidas.filter((q) => !q.enFicha);
@@ -81,6 +99,8 @@ const ficha = {
           <a class="btn sec chico" href="#/partidos?jugador=${j.id}">Ver sus partidos</a>
         </div>
       </div>
+
+      ${contacto(j, esYo)}
 
       <section class="seccion">
         <div class="seccion-cab"><h2>Ficha técnica</h2></div>

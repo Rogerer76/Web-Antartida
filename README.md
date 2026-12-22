@@ -11,8 +11,8 @@ Sitio para el equipo: fichas de jugadores (encuesta editable), partidos amistoso
 | **Torneos** | Tabla de posiciones, fixture por fecha y la carga de cada serie (los 5 partidos: C1, C2, M1, M2 y Damas). Sirve también para torneos de años anteriores. |
 | **Plantel** | Tarjetas de cada jugador. La ficha muestra sus respuestas de la encuesta y sus números: ganados y perdidos, racha, con qué compañero gana más, rendimiento por modalidad y rivales frecuentes. |
 | **Estadísticas** | Ranking del equipo, parejas más ganadoras y más efectivas, con filtros. |
-| **Mi ficha** | La encuesta. Cada uno elige su nombre (o se suma como nuevo) y responde. |
-| **Capitán** | Torneos (crear, generar el fixture todos contra todos, puntos), editor de la encuesta, plantel (altas, activo/inactivo), datos del equipo, links para compartir y respaldo. |
+| **Mi ficha** | Datos básicos (foto, nombre, apodo, nacimiento, celular, DNI y Nº de socio GEBA) y la encuesta. Cada uno elige su nombre (o se suma como nuevo) y responde. |
+| **Capitán** | Torneos (crear, generar el fixture todos contra todos, puntos), editor de la encuesta, plantel (altas, activo/inactivo, planilla de inscripción), datos del equipo, links para compartir y respaldo. |
 | **Tabla pública** (`/#/tabla`) | La tabla y los resultados, sin clave, para compartir con los otros equipos. |
 
 ## Acceso
@@ -23,6 +23,13 @@ No hay usuarios individuales. Hay dos claves, que se configuran en Netlify:
 - **`CLAVE_CAPITAN`**: la tuya. Suma la sección Capitán: torneos, encuesta, plantel, borrar y respaldo.
 
 Usá claves de al menos 10 caracteres (una frase corta funciona bien). Si una clave se filtra, se cambia en Netlify y se vuelve a publicar. Todos tienen que volver a ingresar.
+
+## Datos personales y fotos
+
+- **Celular**: lo ve todo el equipo.
+- **DNI y Nº de socio GEBA**: solo los ve el capitán. Cada jugador los carga en su ficha, pero después de guardarlos no los vuelve a ver: solo ve que están cargados. Si deja el campo vacío al editar, se conserva lo que había; solo el capitán puede borrarlos. El servidor no se los manda a nadie que no tenga la clave de capitán.
+- **Planilla de inscripción**: en **Capitán → Plantel → Descargar planilla** sale un archivo (CSV, abre en Excel o Google Sheets) con apellido, nombre, DNI, Nº de socio, celular, fecha de nacimiento y categoría de los jugadores activos.
+- **Fotos**: el navegador las recorta cuadradas y las achica antes de subirlas (quedan en unos 40 a 80 KB). Se guardan en Netlify Blobs, aparte de las fichas, y solo se ven con la clave del equipo. No van en el respaldo.
 
 ## Publicarlo en Netlify (una sola vez)
 
@@ -74,7 +81,7 @@ npx netlify deploy --prod       # otra vez, para que tome las claves
 
 ## Respaldo
 
-Netlify Blobs es durable, pero conviene bajar un respaldo al terminar cada torneo: **Capitán → Respaldo → Descargar respaldo**. Desde ahí también se restaura.
+Netlify Blobs es durable, pero conviene bajar un respaldo al terminar cada torneo: **Capitán → Respaldo → Descargar respaldo**. Desde ahí también se restaura. El respaldo incluye DNI y números de socio (guardalo en un lugar seguro) y no incluye las fotos.
 
 ## Cómo sumar una sección nueva
 
