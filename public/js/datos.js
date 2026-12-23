@@ -15,12 +15,19 @@ export const almacen = {
   borrar(k) { try { localStorage.removeItem(k); } catch { memoria.delete(k); } },
 };
 
+// Token de sesión: en localStorage si eligió "Recordarme", si no en sessionStorage.
+const sesionGuardada = () => {
+  try { return sessionStorage.getItem('antartida:sesion') || almacen.leer('antartida:sesion') || ''; } catch { return almacen.leer('antartida:sesion') || ''; }
+};
+
 export const sesion = {
   modo: 'remoto',          // 'remoto' | 'demo'
   motivoDemo: '',
-  clave: almacen.leer('antartida:clave') || '',
+  token: sesionGuardada(),
   rol: almacen.leer('antartida:rol') || '',
+  tipo: almacen.leer('antartida:tipo') || '',   // 'cuenta' | 'capitan' | 'equipo'
   yo: almacen.leer('antartida:yo') || '',
+  claveEquipo: false,      // si la clave compartida del equipo sigue activa (dato de /api/estado)
 };
 
 export const estado = {
@@ -28,15 +35,17 @@ export const estado = {
   partidos: [],
   torneos: [],
   config: { equipo: { nombre: 'Antártida' }, encuesta: [] },
+  cuentas: {},   // solo para el capitán: estado del acceso de cada jugador
+  acceso: {},    // solo para el capitán: clave del equipo disponible / activa
   cargado: false,
 };
 
 // ── modo demo ──
-const PREFIJO_DEMO = 'antartida-demo:';
+const PREFIJO_DEMO = 'antartida-demo2:'; // cambia si los datos de ejemplo cambian de forma
 let manejadorDemo = null;
 const CLAVES_DEMO = { CLAVE_EQUIPO: 'equipo', CLAVE_CAPITAN: 'capitan' };
 
-function iniciarDemo(motivo) {
+async function iniciarDemo(motivo) {
   sesion.modo = 'demo';
   sesion.motivoDemo = motivo;
   const persist = {
@@ -46,7 +55,12 @@ function iniciarDemo(motivo) {
   };
   if (!persist.leer('jugadores')) sembrarDemo(persist);
   manejadorDemo = createHandler({ store: crearStoreLocal(persist), env: (k) => CLAVES_DEMO[k] });
-  if (!sesion.clave) guardarSesion('capitan', 'capitan');
+  sesion.claveEquipo = true;
+  // La primera vez entra solo, como capitán, para poder recorrer todo.
+  if (!sesion.token && !persist.leer('entro')) {
+    persist.escribir('entro', '1');
+    try { await ingresar({ clave: 'capitan', recordar: true }); } catch { /* queda la pantalla de ingreso */ }
+  }
 }
 
 function sembrarDemo(persist) {
@@ -57,64 +71,96 @@ function sembrarDemo(persist) {
   persist.escribir('partidos', env(col(d.partidos)));
   persist.escribir('torneos', env(col(d.torneos)));
   persist.escribir('config', env(d.config));
+  persist.escribir('cuentas', env(d.cuentas));
 }
 
 export function reiniciarDemo() {
-  for (const k of ['jugadores', 'partidos', 'torneos', 'config']) almacen.borrar(PREFIJO_DEMO + k);
   try {
-    for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIJO_DEMO + 'fotos/')) localStorage.removeItem(k);
+    for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIJO_DEMO)) localStorage.removeItem(k);
   } catch { /* sin localStorage */ }
+  olvidarSesion();
 }
 
 // Decide si hay API real o corremos en demo.
 export async function detectarModo() {
   const forzarDemo = location.protocol === 'file:' || new URLSearchParams(location.search).has('demo');
-  if (forzarDemo) { iniciarDemo('local'); return { configurado: true }; }
+  if (forzarDemo) { await iniciarDemo('local'); return { configurado: true }; }
   try {
     const r = await fetch('/api/estado', { cache: 'no-store' });
     const tipo = r.headers.get('content-type') || '';
     if (r.ok && tipo.includes('json')) {
       const d = await r.json();
       sesion.modo = 'remoto';
+      sesion.claveEquipo = Boolean(d.claveEquipo);
+      await migrarClaveVieja();
       return { configurado: d.configurado };
     }
     if (r.status >= 500) throw new Error(`El servidor respondió con error ${r.status}.`);
-    iniciarDemo('sin-api');
+    await iniciarDemo('sin-api');
     return { configurado: true };
   } catch (e) {
     if (navigator.onLine === false) throw new Error('Sin conexión a internet. Revisá la conexión y volvé a intentar.');
-    if (e instanceof TypeError) { iniciarDemo('sin-api'); return { configurado: true }; }
+    if (e instanceof TypeError) { await iniciarDemo('sin-api'); return { configurado: true }; }
     throw e;
   }
 }
 
-export function guardarSesion(clave, rol) {
-  sesion.clave = clave;
-  sesion.rol = rol;
-  almacen.escribir('antartida:clave', clave);
-  almacen.escribir('antartida:rol', rol);
-}
-export function cerrarSesion() {
-  sesion.clave = '';
-  sesion.rol = '';
+// Versiones anteriores guardaban la clave general: se cambia por una sesión sin
+// pedirle nada a nadie (si la clave sigue siendo válida).
+async function migrarClaveVieja() {
+  const vieja = almacen.leer('antartida:clave');
+  if (!vieja) return;
   almacen.borrar('antartida:clave');
-  almacen.borrar('antartida:rol');
+  if (sesion.token) return;
+  try { await ingresar({ clave: vieja, recordar: true }); } catch { /* que ingrese de nuevo */ }
 }
+
+function guardarSesion({ sesion: token, rol, tipo, jugadorId }, recordar = true) {
+  sesion.token = token;
+  sesion.rol = rol;
+  sesion.tipo = tipo;
+  try { sessionStorage.removeItem('antartida:sesion'); } catch { /* nada */ }
+  almacen.borrar('antartida:sesion');
+  if (recordar) almacen.escribir('antartida:sesion', token);
+  else { try { sessionStorage.setItem('antartida:sesion', token); } catch { almacen.escribir('antartida:sesion', token); } }
+  almacen.escribir('antartida:rol', rol);
+  almacen.escribir('antartida:tipo', tipo);
+  if (tipo === 'cuenta') definirYo(jugadorId);
+}
+
+function olvidarSesion() {
+  sesion.token = '';
+  sesion.rol = '';
+  sesion.tipo = '';
+  try { sessionStorage.removeItem('antartida:sesion'); } catch { /* nada */ }
+  for (const k of ['antartida:sesion', 'antartida:rol', 'antartida:tipo', 'antartida:clave']) almacen.borrar(k);
+  estado.cargado = false;
+}
+
+export async function cerrarSesion() {
+  if (sesion.token) { try { await llamar('POST', '/salir', {}, { silencioso: true }); } catch { /* igual se cierra */ } }
+  const eraCuenta = sesion.tipo === 'cuenta';
+  olvidarSesion();
+  if (eraCuenta) definirYo('');
+}
+
 export function definirYo(id) {
   sesion.yo = id || '';
   if (id) almacen.escribir('antartida:yo', id); else almacen.borrar('antartida:yo');
 }
+
+export const tieneCuenta = () => sesion.tipo === 'cuenta';
 
 // ── llamadas ──
 export class ErrorApi extends Error {
   constructor(status, mensaje) { super(mensaje); this.status = status; }
 }
 
-async function llamar(metodo, ruta, cuerpo, { sinClave = false, cache = 'no-store' } = {}) {
+async function llamar(metodo, ruta, cuerpo, { sinClave = false, silencioso = false, cache = 'no-store' } = {}) {
   const base = sesion.modo === 'demo' ? 'https://demo.local' : location.origin;
   const req = new Request(base + '/api' + ruta, {
     method: metodo,
-    headers: { 'content-type': 'application/json', ...(sinClave ? {} : { 'x-clave': sesion.clave }) },
+    headers: { 'content-type': 'application/json', ...(sinClave || !sesion.token ? {} : { 'x-sesion': sesion.token }) },
     body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
     cache,
   });
@@ -127,8 +173,8 @@ async function llamar(metodo, ruta, cuerpo, { sinClave = false, cache = 'no-stor
   let data = null;
   try { data = await res.json(); } catch { /* respuesta vacía */ }
   if (!res.ok) {
-    if (res.status === 401 && !sinClave) {
-      cerrarSesion();
+    if (res.status === 401 && !sinClave && !silencioso) {
+      olvidarSesion();
       window.dispatchEvent(new CustomEvent('antartida:sesion-vencida'));
     }
     throw new ErrorApi(res.status, data?.error || `Error ${res.status}`);
@@ -136,10 +182,24 @@ async function llamar(metodo, ruta, cuerpo, { sinClave = false, cache = 'no-stor
   return data;
 }
 
-export async function ingresar(clave) {
-  const r = await llamar('POST', '/login', { clave }, { sinClave: true });
-  guardarSesion(clave, r.rol);
-  return r.rol;
+// Ingreso con DNI y contraseña, o con una clave general ({ clave } solo).
+export async function ingresar({ dni, clave, recordar = true }) {
+  const r = await llamar('POST', '/login', dni ? { dni, clave, recordar } : { clave, recordar }, { sinClave: true });
+  guardarSesion(r, recordar);
+  return r;
+}
+
+// Primera vez: código del capitán + DNI + contraseña nueva.
+export async function activar({ codigo, dni, clave, recordar = true }) {
+  const r = await llamar('POST', '/activar', { codigo, dni, clave, recordar }, { sinClave: true });
+  guardarSesion(r, recordar);
+  return r;
+}
+
+export async function cambiarClave(actual, nueva) {
+  const recordar = Boolean(almacen.leer('antartida:sesion'));
+  const r = await llamar('POST', '/cuenta/clave', { actual, nueva, recordar });
+  guardarSesion({ sesion: r.sesion, rol: sesion.rol, tipo: 'cuenta', jugadorId: sesion.yo }, recordar);
 }
 
 export async function cargarTodo() {
@@ -148,8 +208,14 @@ export async function cargarTodo() {
   estado.partidos = d.partidos;
   estado.torneos = d.torneos;
   estado.config = d.config;
+  estado.cuentas = d.cuentas || {};
+  estado.acceso = d.acceso || {};
   estado.cargado = true;
-  if (d.rol && d.rol !== sesion.rol) guardarSesion(sesion.clave, d.rol);
+  sesion.rol = d.rol;
+  sesion.tipo = d.tipo;
+  almacen.escribir('antartida:rol', d.rol);
+  almacen.escribir('antartida:tipo', d.tipo);
+  if (d.tipo === 'cuenta') definirYo(d.yo);
   return estado;
 }
 
@@ -174,6 +240,13 @@ export const api = {
   guardarSerie: async (torneoId, serieId, partidos, dia) =>
     reemplazar('torneos', await llamar('PUT', `/torneos/${torneoId}/series/${serieId}`, { partidos, dia })),
   guardarConfig: async (cfg) => { estado.config = await llamar('PUT', '/config', cfg); return estado.config; },
+  generarCodigo: async (id) => { const r = await llamar('POST', `/cuentas/${id}/codigo`); estado.cuentas = r.cuentas; return r; },
+  cuentaCapitan: async (id, esCapitan) => { estado.cuentas = (await llamar('PUT', `/cuentas/${id}`, { esCapitan })).cuentas; },
+  quitarAcceso: async (id) => { estado.cuentas = (await llamar('DELETE', `/cuentas/${id}`)).cuentas; },
+  claveEquipo: async (activa) => {
+    estado.config = await llamar('PUT', '/config', { acceso: { claveEquipo: activa } });
+    estado.acceso = { ...estado.acceso, claveEquipoActiva: activa };
+  },
   subirFoto: async (id, foto) => reemplazar('jugadores', await llamar('PUT', `/fotos/${id}`, foto)),
   borrarFoto: async (id) => reemplazar('jugadores', await llamar('DELETE', `/fotos/${id}`)),
   importar: (respaldo) => llamar('POST', '/importar', respaldo),

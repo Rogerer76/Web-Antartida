@@ -1,5 +1,5 @@
-import { html, raw, icono, avisar, confirmar, conBoton, descargarArchivo, hoyISO, formatoDni } from '../ui.js';
-import { estado, sesion, api, torneo, nombreJugador, cargarTodo, reiniciarDemo } from '../datos.js';
+import { html, raw, icono, avisar, confirmar, conBoton, descargarArchivo, hoyISO, formatoDni, fechaCorta } from '../ui.js';
+import { estado, sesion, api, torneo, nombreJugador, cargarTodo, reiniciarDemo, tieneCuenta } from '../datos.js';
 import { idCorto, generarFixture, resultadoSerie, MODALIDADES } from '../stats.js';
 import { ESTADOS_TORNEO } from '../componentes.js';
 import { FORMATO_SERIE_POR_DEFECTO, PUNTOS_POR_DEFECTO, IDS_RESERVADOS, visibilidad } from '../core.js';
@@ -322,10 +322,144 @@ function montarRespaldo(raiz, ctx) {
   raiz.querySelector('[data-accion=reiniciar-demo]')?.addEventListener('click', () => { reiniciarDemo(); location.reload(); });
 }
 
+// ── Accesos: cuenta de cada jugador (usuario = DNI) ──
+
+function estadoAcceso(c) {
+  if (c?.activa) return html`<span class="estado-acceso activa">Activa</span>${c.ultimoIngreso ? html`<br><span class="muted chico">Último ingreso: ${fechaCorta(c.ultimoIngreso.slice(0, 10))}</span>` : ''}`;
+  if (c?.codigoVence) return html`<span class="estado-acceso pendiente">Código pendiente</span><br><span class="muted chico">Vence el ${fechaCorta(c.codigoVence.slice(0, 10))}</span>`;
+  return html`<span class="estado-acceso sin">Sin cuenta</span>`;
+}
+
+function tabAccesos() {
+  const js = [...estado.jugadores].sort((a, b) => (b.activo !== false) - (a.activo !== false) || nombreJugador(a, true).localeCompare(nombreJugador(b, true), 'es'));
+  const activos = js.filter((j) => j.activo !== false);
+  const conCuenta = activos.filter((j) => estado.cuentas[j.id]?.activa).length;
+  const ac = estado.acceso || {};
+  return html`<div class="panel pad seccion">
+      <h3 style="margin-bottom:6px">Cuentas del equipo</h3>
+      <p class="muted chico">${conCuenta} de ${activos.length} jugadores activos ya tienen su cuenta. Cada uno entra con su DNI y su contraseña.
+        Generá un código y mandáselo por WhatsApp: con eso activa la cuenta y elige su contraseña. Si alguien se la olvida, le generás un código nuevo.</p>
+      <div class="barra" style="max-width:420px" role="img" aria-label="${conCuenta} de ${activos.length} con cuenta"><i style="width:${activos.length ? (conCuenta / activos.length) * 100 : 0}%"></i></div>
+    </div>
+
+    <div class="panel pad seccion">
+      <h3 style="margin-bottom:6px">Clave compartida del equipo</h3>
+      ${ac.claveEquipoDisponible
+        ? html`<p class="muted chico">${ac.claveEquipoActiva
+            ? 'Está activa: quien la tenga entra sin cuenta propia y no ve datos privados de nadie. Conviene desactivarla cuando todos hayan activado su cuenta.'
+            : 'Está desactivada: todos entran con su DNI. La podés volver a activar cuando quieras.'}</p>
+          <button class="btn ${ac.claveEquipoActiva ? 'peligro' : 'sec'}" type="button" data-accion="clave-equipo">${ac.claveEquipoActiva ? 'Desactivar clave del equipo' : 'Activar clave del equipo'}</button>`
+        : html`<p class="muted chico" style="margin:0">No hay clave del equipo configurada en Netlify (CLAVE_EQUIPO): todos entran con su DNI.</p>`}
+    </div>
+
+    <ul class="lista panel">${js.map((j) => {
+      const c = estado.cuentas[j.id];
+      const soyYo = tieneCuenta() && sesion.yo === j.id;
+      return html`<li class="acceso-fila ${j.activo === false ? 'inactivo' : ''}" data-cuenta="${j.id}">
+        <div class="quien"><strong>${nombreJugador(j, true)}</strong>${soyYo ? html` <span class="muted chico">(vos)</span>` : ''}${j.activo === false ? html` <span class="muted chico">(inactivo)</span>` : ''}
+          <div class="muted chico">${j.dni ? `Usuario: ${formatoDni(j.dni)}` : 'El DNI lo carga al activar'}</div></div>
+        <div class="estado">${estadoAcceso(c)}</div>
+        <label class="check cap"><input type="checkbox" data-capitan ${c?.esCapitan ? raw('checked') : ''}> Capitán</label>
+        <div class="acciones">
+          <button type="button" class="btn sec chico" data-codigo>${c?.activa || c?.codigoVence ? 'Código nuevo' : 'Generar código'}</button>
+          ${c?.activa || c?.codigoVence ? html`<button type="button" class="icono-btn peligro" data-quitar aria-label="Quitar acceso a ${nombreJugador(j, true)}">${icono('borrar')}</button>` : ''}
+        </div>
+      </li>`;
+    })}</ul>
+    <p class="muted chico" style="margin-top:10px">Con “Capitán” marcado, esa persona entra con su DNI y tiene tus mismos permisos (sirve para un co-capitán o para vos). La llave del capitán de Netlify sigue sirviendo como llave de emergencia.</p>`;
+}
+
+function mensajeCodigo(j, codigo, vence) {
+  const fecha = new Date(vence).toLocaleDateString('es-AR', { day: 'numeric', month: 'long' });
+  const sitio = `${location.origin}${location.pathname}#/activar`;
+  return `¡Hola ${j.nombre}! Ya podés entrar a la página del equipo Antártida con tu propia cuenta.\n\n1. Entrá a ${sitio}\n2. Escribí este código: ${codigo}\n3. Poné tu DNI y elegí una contraseña.\n\nDespués entrás siempre con tu DNI y esa contraseña. El código vence el ${fecha}.`;
+}
+
+function mostrarCodigo(j, { codigo, vence }) {
+  const texto = mensajeCodigo(j, codigo, vence);
+  const d = document.createElement('dialog');
+  d.className = 'dialogo';
+  d.innerHTML = String(html`<h3>Código para ${j.nombre}</h3>
+    <div class="codigo-grande" aria-label="Código">${codigo}</div>
+    <p class="muted chico">Vence el ${new Date(vence).toLocaleDateString('es-AR', { day: 'numeric', month: 'long' })}. Se puede usar una sola vez.</p>
+    <div class="campo"><label for="msj-codigo">Mensaje para mandarle</label><textarea id="msj-codigo" readonly rows="8">${texto}</textarea></div>
+    <div class="acciones fin"><button class="btn sec" type="button" data-copiar-msj>${icono('enlace')}Copiar mensaje</button><button class="btn" type="button" data-cerrar>Listo</button></div>`);
+  document.body.appendChild(d);
+  d.querySelector('[data-copiar-msj]').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(texto); avisar('Mensaje copiado. Pegalo en WhatsApp.'); }
+    catch { d.querySelector('textarea').select(); avisar('Seleccioná el texto y copialo a mano.', 'error'); }
+  });
+  d.querySelector('[data-cerrar]').addEventListener('click', () => d.close());
+  d.addEventListener('close', () => d.remove());
+  d.showModal();
+}
+
+function montarAccesos(raiz, ctx) {
+  raiz.querySelector('[data-accion=clave-equipo]')?.addEventListener('click', async (e) => {
+    const activa = estado.acceso?.claveEquipoActiva;
+    if (activa) {
+      const sinCuenta = estado.jugadores.filter((j) => j.activo !== false && !estado.cuentas[j.id]?.activa).length;
+      const ok = await confirmar({
+        titulo: '¿Desactivar la clave del equipo?',
+        texto: `Quienes la estén usando van a tener que entrar con su DNI.${sinCuenta ? ` Todavía ${sinCuenta === 1 ? 'hay 1 jugador activo' : `hay ${sinCuenta} jugadores activos`} sin cuenta.` : ''}`,
+        aceptar: 'Desactivar', peligro: true,
+      });
+      if (!ok) return;
+    }
+    try {
+      await conBoton(e.currentTarget, () => api.claveEquipo(!activa));
+      avisar(activa ? 'Clave del equipo desactivada.' : 'Clave del equipo activada.');
+      ctx.refrescar();
+    } catch (ex) { avisar(ex.message, 'error'); }
+  });
+
+  raiz.querySelectorAll('li[data-cuenta]').forEach((tr) => {
+    const j = estado.jugadores.find((x) => x.id === tr.dataset.cuenta);
+    const c = () => estado.cuentas[j.id];
+    tr.querySelector('[data-codigo]').addEventListener('click', async (e) => {
+      if (c()?.activa) {
+        const ok = await confirmar({
+          titulo: `¿Código nuevo para ${j.nombre}?`,
+          texto: 'Ya tiene cuenta. Con el código nuevo elige otra contraseña (sirve si se la olvidó). La actual sigue andando hasta que lo use.',
+          aceptar: 'Generar código',
+        });
+        if (!ok) return;
+      }
+      try {
+        const r = await conBoton(e.currentTarget, () => api.generarCodigo(j.id));
+        mostrarCodigo(j, r);
+        ctx.refrescar();
+      } catch (ex) { avisar(ex.message, 'error'); }
+    });
+    tr.querySelector('[data-quitar]')?.addEventListener('click', async () => {
+      const ok = await confirmar({
+        titulo: `¿Quitarle el acceso a ${j.nombre}?`,
+        texto: 'Se cierra su sesión en todos sus dispositivos y no va a poder entrar hasta que le generes un código nuevo. Su ficha y sus partidos no se tocan.',
+        aceptar: 'Quitar acceso', peligro: true,
+      });
+      if (!ok) return;
+      try { await api.quitarAcceso(j.id); avisar('Acceso quitado.'); ctx.refrescar(); } catch (ex) { avisar(ex.message, 'error'); }
+    });
+    tr.querySelector('[data-capitan]').addEventListener('change', async (e) => {
+      const marcar = e.target.checked;
+      if (!marcar && tieneCuenta() && sesion.yo === j.id) {
+        const ok = await confirmar({ titulo: '¿Sacarte los permisos de capitán?', texto: 'Vas a dejar de ver esta sección. Para recuperarlos tenés que entrar con la llave del capitán.', aceptar: 'Sacarme los permisos', peligro: true });
+        if (!ok) { e.target.checked = true; return; }
+      }
+      try {
+        await api.cuentaCapitan(j.id, marcar);
+        avisar(marcar ? `${j.nombre} ahora tiene permisos de capitán.` : `${j.nombre} ya no tiene permisos de capitán.`);
+        if (!marcar && tieneCuenta() && sesion.yo === j.id) { await cargarTodo(); ctx.ir('/'); }
+      } catch (ex) { e.target.checked = !marcar; avisar(ex.message, 'error'); }
+    });
+  });
+}
+
 const PESTANAS = {
   torneos: { txt: 'Torneos', render: tabTorneos },
   encuesta: { txt: 'Encuesta', render: tabEncuesta, montar: montarEncuesta },
   plantel: { txt: 'Plantel', render: tabPlantel, montar: montarPlantel },
+  accesos: { txt: 'Accesos', render: tabAccesos, montar: montarAccesos },
   equipo: { txt: 'Equipo y links', render: tabEquipo, montar: montarEquipo },
   respaldo: { txt: 'Respaldo', render: tabRespaldo, montar: montarRespaldo },
 };
@@ -333,7 +467,7 @@ const PESTANAS = {
 const panel = {
   ruta: '/capitan',
   titulo: 'Capitán',
-  subtitulo: 'Torneos, encuesta, plantel y respaldo',
+  subtitulo: 'Torneos, encuesta, plantel, accesos y respaldo',
   nav: { etiqueta: 'Capitán', icono: 'capitan', orden: 70, movil: false },
   soloCapitan: true,
   formulario: true,

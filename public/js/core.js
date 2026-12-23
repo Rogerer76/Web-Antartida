@@ -112,28 +112,44 @@ function igualSeguro(a, b) {
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ── criptografía (WebCrypto: anda igual en Netlify y en el navegador) ───────
+
+const te = new TextEncoder();
+const aB64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const deB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const aleatorio = (n) => crypto.getRandomValues(new Uint8Array(n));
+const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+export async function sha256(texto) {
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(texto))));
+}
+
+export const ITERACIONES = 120_000;
+// Contraseña → hash PBKDF2-SHA256 con sal propia. Nunca se guarda la contraseña.
+export async function hashClave(clave, sal = aB64(aleatorio(16)), iter = ITERACIONES) {
+  const llave = await crypto.subtle.importKey('raw', te.encode(clave), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: deB64(sal), iterations: iter }, llave, 256);
+  return { hash: aB64(new Uint8Array(bits)), sal, iter };
+}
+
+// Códigos de activación: 8 caracteres sin letras ni números que se confundan.
+const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const nuevoCodigo = () => [...aleatorio(8)].map((b) => ALFABETO[b % 32]).join('');
+export const normalizarCodigo = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export const formatoCodigo = (c) => `${c.slice(0, 4)}-${c.slice(4)}`;
+
+const DIA = 86_400_000;
+const VIGENCIA_CODIGO = 14 * DIA;
+const SESION_LARGA = 180 * DIA;
+const SESION_CORTA = 2 * DIA;
+const MIN_CLAVE = 6;
+
 // ── handler ──────────────────────────────────────────────────────────────────
 
 export function createHandler({ store, env }) {
   const claveEquipo = () => (env('CLAVE_EQUIPO') || '').trim();
   const claveCapitan = () => (env('CLAVE_CAPITAN') || '').trim();
-  const configurado = () => Boolean(claveEquipo() && claveCapitan());
-
-  function rolDe(req) {
-    const clave = (req.headers.get('x-clave') || '').trim();
-    if (!clave) return null;
-    if (igualSeguro(clave, claveCapitan())) return 'capitan';
-    if (igualSeguro(clave, claveEquipo())) return 'jugador';
-    return null;
-  }
-
-  function exigir(req, rolMinimo) {
-    if (!configurado()) throw new HttpError(503, 'Faltan configurar CLAVE_EQUIPO y CLAVE_CAPITAN en Netlify.');
-    const rol = rolDe(req);
-    if (!rol) throw new HttpError(401, 'Clave incorrecta o vencida. Volvé a ingresar.');
-    if (rolMinimo === 'capitan' && rol !== 'capitan') throw new HttpError(403, 'Solo el capitán puede hacer esto.');
-    return rol;
-  }
+  const configurado = () => Boolean(claveCapitan());
 
   async function leer(clave, porDefecto) {
     const r = await store.getWithMetadata(clave, { type: 'json' });
@@ -158,7 +174,98 @@ export function createHandler({ store, env }) {
 
   const coleccionVacia = () => ({ items: {} });
 
-  async function datosCompletos(rol = 'capitan') {
+  // ── acceso ──
+
+  async function claveEquipoActiva(cfg) {
+    if (!claveEquipo()) return false;
+    const c = cfg || (await leer('config', configPorDefecto));
+    return c.acceso?.claveEquipo !== false;
+  }
+  const huella = async (clave) => (await sha256('antartida:' + clave)).slice(0, 24);
+
+  // Quién hace el pedido: { rol: 'capitan'|'jugador', jugadorId, tipo: 'cuenta'|'capitan'|'equipo' }
+  //   cuenta  → entró con su DNI y contraseña
+  //   capitan → entró con la llave del capitán (CLAVE_CAPITAN)
+  //   equipo  → entró con la clave compartida del equipo (CLAVE_EQUIPO), si sigue activa
+  async function autenticar(req) {
+    const token = (req.headers.get('x-sesion') || '').trim();
+    if (token) {
+      if (!/^[a-f0-9]{64}$/.test(token)) return null;
+      const s = (await store.getWithMetadata(`sesiones/${await sha256(token)}`, { type: 'json' }))?.data;
+      if (!s || Date.parse(s.vence) < Date.now()) return null;
+      if (s.tipo === 'cuenta') {
+        const c = (await leer('cuentas', coleccionVacia)).items?.[s.jugadorId];
+        if (!c?.hash || c.v !== s.v) return null;
+        return { rol: c.esCapitan ? 'capitan' : 'jugador', jugadorId: s.jugadorId, tipo: 'cuenta' };
+      }
+      if (s.tipo === 'capitan' && s.huella === (await huella(claveCapitan()))) return { rol: 'capitan', jugadorId: null, tipo: 'capitan' };
+      if (s.tipo === 'equipo' && claveEquipo() && s.huella === (await huella(claveEquipo())) && (await claveEquipoActiva())) {
+        return { rol: 'jugador', jugadorId: null, tipo: 'equipo' };
+      }
+      return null;
+    }
+    // Compatibilidad: clave general en cada pedido (versiones anteriores del sitio).
+    const clave = (req.headers.get('x-clave') || '').trim();
+    if (clave && igualSeguro(clave, claveCapitan())) return { rol: 'capitan', jugadorId: null, tipo: 'capitan' };
+    if (clave && claveEquipo() && igualSeguro(clave, claveEquipo()) && (await claveEquipoActiva())) return { rol: 'jugador', jugadorId: null, tipo: 'equipo' };
+    return null;
+  }
+
+  async function exigir(req, rolMinimo) {
+    if (!configurado()) throw new HttpError(503, 'Falta configurar CLAVE_CAPITAN en Netlify.');
+    const a = await autenticar(req);
+    if (!a) throw new HttpError(401, 'Tu sesión venció o ya no es válida. Volvé a ingresar.');
+    if (rolMinimo === 'capitan' && a.rol !== 'capitan') throw new HttpError(403, 'Solo el capitán puede hacer esto.');
+    return a;
+  }
+
+  // Con cuenta propia solo se edita lo propio. La clave compartida del equipo
+  // (mientras siga activa) mantiene el comportamiento anterior.
+  function exigirPropio(a, jugadorId) {
+    if (a.rol === 'capitan' || a.tipo === 'equipo') return;
+    if (a.jugadorId !== jugadorId) throw new HttpError(403, 'Solo podés cambiar tu propia ficha.');
+  }
+
+  const veTodo = (a, jugadorId) => a.rol === 'capitan' || (a.tipo === 'cuenta' && a.jugadorId === jugadorId);
+
+  async function crearSesion({ tipo, jugadorId = null, v = 0, huellaClave = '', recordar }) {
+    const token = hex(aleatorio(32));
+    await store.setJSON(`sesiones/${await sha256(token)}`, {
+      tipo, jugadorId, v, huella: huellaClave,
+      creada: new Date().toISOString(),
+      vence: new Date(Date.now() + (recordar ? SESION_LARGA : SESION_CORTA)).toISOString(),
+    });
+    return token;
+  }
+
+  // Frena a quien prueba contraseñas: 6 errores seguidos bloquean 15 minutos.
+  async function revisarIntentos(clave) {
+    const d = (await store.getWithMetadata(clave, { type: 'json' }))?.data;
+    if (d && d.n >= 6 && Date.now() - Date.parse(d.desde) < 15 * 60_000) {
+      throw new HttpError(429, 'Demasiados intentos fallidos. Esperá 15 minutos o pedile un código nuevo al capitán.');
+    }
+  }
+  async function sumarIntento(clave) {
+    let d = (await store.getWithMetadata(clave, { type: 'json' }))?.data;
+    if (!d || Date.now() - Date.parse(d.desde) > 15 * 60_000) d = { n: 0, desde: new Date().toISOString() };
+    d.n++;
+    await store.setJSON(clave, d);
+  }
+
+  function resumenCuentas(cuentas) {
+    const ahora = Date.now();
+    return Object.fromEntries(
+      Object.entries(cuentas.items || {}).map(([id, c]) => [id, {
+        activa: Boolean(c.hash),
+        esCapitan: Boolean(c.esCapitan),
+        codigoVence: c.codigo && Date.parse(c.codigo.vence) > ahora ? c.codigo.vence : null,
+        activada: c.activada || null,
+        ultimoIngreso: c.ultimoIngreso || null,
+      }])
+    );
+  }
+
+  async function datosCompletos(a) {
     const [jugadores, partidos, torneos, config] = await Promise.all([
       leer('jugadores', coleccionVacia),
       leer('partidos', coleccionVacia),
@@ -167,10 +274,11 @@ export function createHandler({ store, env }) {
     ]);
     const cfg = { ...configPorDefecto(), ...config };
     return {
-      jugadores: Object.values(jugadores.items || {}).map((j) => paraRol(j, rol, cfg)),
+      jugadores: Object.values(jugadores.items || {}).map((j) => paraRol(j, a, cfg)),
       partidos: Object.values(partidos.items || {}),
       torneos: Object.values(torneos.items || {}),
-      config: configParaRol(cfg, rol),
+      config: configParaRol(cfg, a),
+      _cfg: cfg,
     };
   }
 
@@ -178,11 +286,11 @@ export function createHandler({ store, env }) {
 
   const soloDigitos = (v) => String(v ?? '').replace(/\D/g, '');
 
-  function validarJugador(body, id, previo, rol, cfg) {
+  function validarJugador(body, id, previo, a, cfg, { otros, cuenta }) {
     const j = limpiar(body) || {};
     const nombre = String(j.nombre || '').trim();
     if (!nombre) throw new HttpError(400, 'El nombre es obligatorio.');
-    const dni = soloDigitos(j.dni).slice(0, 10);
+    let dni = soloDigitos(j.dni).slice(0, 10);
     if (dni && (dni.length < 6 || dni.length > 9)) throw new HttpError(400, 'El DNI no parece válido. Escribilo sin puntos, por ejemplo 30123456.');
     const out = {
       id,
@@ -196,24 +304,35 @@ export function createHandler({ store, env }) {
       socioGeba: String(j.socioGeba || '').trim().slice(0, 20),
       foto: previo?.foto || '', // la foto solo cambia por /api/fotos
       activo: j.activo !== false,
-      ficha: fusionarFicha(j.ficha, previo, rol, cfg),
+      ficha: fusionarFicha(j.ficha, previo, a, cfg),
       creado: previo?.creado || j.creado || new Date().toISOString(),
       actualizado: new Date().toISOString(),
     };
-    // Un jugador no ve los datos privados: si los manda vacíos, se conservan los guardados.
-    if (rol !== 'capitan') for (const k of CAMPOS_PRIVADOS) if (!out[k] && previo?.[k]) out[k] = previo[k];
+    // Quien no ve los datos privados de esta ficha: si los manda vacíos, se conservan.
+    if (!veTodo(a, id)) for (const k of CAMPOS_PRIVADOS) if (!out[k] && previo?.[k]) out[k] = previo[k];
+    dni = out.dni;
+    if (dni) {
+      const repetido = otros.find((o) => o.id !== id && o.dni === dni);
+      if (repetido) throw new HttpError(409, a.rol === 'capitan' ? `Ese DNI ya está en la ficha de ${repetido.nombre} ${repetido.apellido || ''}`.trim() + '.' : 'Ese DNI ya está cargado en otra ficha. Avisale al capitán.');
+    }
+    if (!dni && cuenta?.hash) throw new HttpError(400, 'El DNI es el usuario para entrar al sitio: no puede quedar vacío.');
     return out;
   }
 
-  // Lo que recibe un jugador (no capitán): sin DNI, sin Nº de socio y sin las
-  // respuestas privadas. Solo se le dice qué datos privados ya están cargados.
-  function paraRol(j, rol, cfg) {
-    if (rol === 'capitan' || !j) return j;
-    const copia = { ...j, ficha: { ...(j.ficha || {}) }, privados: { ficha: {} } };
-    for (const k of CAMPOS_PRIVADOS) { copia.privados[k] = Boolean(j[k]); copia[k] = ''; }
+  // Lo que recibe cada uno de una ficha: el capitán y el dueño de la ficha ven
+  // todo (salvo las notas del capitán, que solo ve el capitán). El resto no ve
+  // DNI, Nº de socio ni respuestas privadas; solo sabe qué está cargado.
+  function paraRol(j, a, cfg) {
+    if (!j || a.rol === 'capitan') return j;
+    const propio = a.tipo === 'cuenta' && a.jugadorId === j.id;
+    const copia = { ...j, ficha: { ...(j.ficha || {}) } };
+    if (!propio) {
+      copia.privados = { ficha: {} };
+      for (const k of CAMPOS_PRIVADOS) { copia.privados[k] = Boolean(j[k]); copia[k] = ''; }
+    }
     for (const q of cfg?.encuesta || []) {
       const vis = visibilidad(q);
-      if (vis === 'equipo') continue;
+      if (vis === 'equipo' || (vis === 'capitan' && propio)) continue;
       if (vis === 'capitan' && !vacio(j.ficha?.[q.id])) copia.privados.ficha[q.id] = true;
       delete copia.ficha[q.id];
     }
@@ -221,22 +340,25 @@ export function createHandler({ store, env }) {
   }
 
   // La encuesta que recibe un jugador: sin las preguntas que son notas del capitán.
-  function configParaRol(cfg, rol) {
-    if (rol === 'capitan') return cfg;
-    return { ...cfg, encuesta: (cfg.encuesta || []).filter((q) => visibilidad(q) !== 'notas') };
+  function configParaRol(cfg, a) {
+    if (a.rol === 'capitan') return cfg;
+    const { acceso, ...resto } = cfg;
+    return { ...resto, encuesta: (cfg.encuesta || []).filter((q) => visibilidad(q) !== 'notas') };
   }
 
-  // Ficha que guarda un jugador: no puede leer ni pisar lo privado.
-  function fusionarFicha(fichaBody, previo, rol, cfg) {
+  // Ficha que guarda alguien que no es capitán: nunca pisa las notas del
+  // capitán, y si no ve las respuestas privadas, tampoco las borra.
+  function fusionarFicha(fichaBody, previo, a, cfg) {
     const nueva = fichaBody && typeof fichaBody === 'object' && !Array.isArray(fichaBody) ? fichaBody : {};
-    if (rol === 'capitan') return nueva;
+    if (a.rol === 'capitan') return nueva;
+    const propio = veTodo(a, previo?.id);
     const ficha = { ...(previo?.ficha || {}), ...nueva };
     for (const q of cfg?.encuesta || []) {
       const vis = visibilidad(q);
       const anterior = previo?.ficha?.[q.id];
       const restaurar = () => { if (anterior === undefined) delete ficha[q.id]; else ficha[q.id] = anterior; };
       if (vis === 'notas') restaurar();
-      else if (vis === 'capitan' && vacio(nueva[q.id])) restaurar();
+      else if (vis === 'capitan' && !propio && vacio(nueva[q.id])) restaurar();
     }
     return ficha;
   }
@@ -254,7 +376,7 @@ export function createHandler({ store, env }) {
       .map((s) => (Array.isArray(s) ? [Math.max(0, Math.min(99, parseInt(s[0], 10))), Math.max(0, Math.min(99, parseInt(s[1], 10)))] : null))
       .filter((s) => s && Number.isFinite(s[0]) && Number.isFinite(s[1]));
 
-  function validarPartido(body, id) {
+  function validarPartido(body, id, previo, a) {
     const p = limpiar(body) || {};
     const fecha = /^\d{4}-\d{2}-\d{2}$/.test(p.fecha || '') ? p.fecha : '';
     if (!fecha) throw new HttpError(400, 'La fecha del partido es obligatoria.');
@@ -272,8 +394,9 @@ export function createHandler({ store, env }) {
       wo: Boolean(p.wo),
       lugar: String(p.lugar || ''),
       notas: String(p.notas || ''),
-      cargadoPor: String(p.cargadoPor || ''),
-      creado: p.creado || new Date().toISOString(),
+      cargadoPor: previo?.cargadoPor || a.jugadorId || String(p.cargadoPor || ''),
+      editadoPor: previo ? a.jugadorId || '' : '',
+      creado: previo?.creado || new Date().toISOString(),
       actualizado: new Date().toISOString(),
     };
   }
@@ -355,6 +478,13 @@ export function createHandler({ store, env }) {
     }));
   }
 
+  const validarClaveNueva = (clave) => {
+    const c = String(clave || '');
+    if (c.length < MIN_CLAVE) throw new HttpError(400, `La contraseña tiene que tener al menos ${MIN_CLAVE} caracteres.`);
+    if (c.length > 200) throw new HttpError(400, 'La contraseña es demasiado larga.');
+    return c;
+  };
+
   // ── rutas ──
 
   async function rutear(req) {
@@ -363,35 +493,174 @@ export function createHandler({ store, env }) {
     const [recurso, id, sub, subId] = partes;
     const m = req.method.toUpperCase();
 
-    if (recurso === 'estado' && m === 'GET') return json({ ok: true, configurado: configurado(), version: VERSION_DATOS });
+    if (recurso === 'estado' && m === 'GET') {
+      return json({ ok: true, configurado: configurado(), claveEquipo: configurado() && (await claveEquipoActiva()), version: VERSION_DATOS });
+    }
 
+    // Ingreso: con DNI y contraseña, o con una clave general (capitán o equipo).
     if (recurso === 'login' && m === 'POST') {
-      if (!configurado()) throw new HttpError(503, 'Faltan configurar CLAVE_EQUIPO y CLAVE_CAPITAN en Netlify.');
+      if (!configurado()) throw new HttpError(503, 'Falta configurar CLAVE_CAPITAN en Netlify.');
       const body = await leerCuerpo(req);
-      const falso = new Request(req.url, { headers: { 'x-clave': String(body.clave || '') } });
-      const rol = rolDe(falso);
-      if (!rol) {
-        await espera(600); // frena intentos a lo bruto
-        throw new HttpError(401, 'Esa clave no es correcta.');
+      const recordar = body.recordar !== false;
+      const dni = soloDigitos(body.dni);
+      if (dni) {
+        const claveIntentos = `intentos/${await sha256('dni:' + dni)}`;
+        await revisarIntentos(claveIntentos);
+        const [jugadores, cuentas] = await Promise.all([leer('jugadores', coleccionVacia), leer('cuentas', coleccionVacia)]);
+        const j = Object.values(jugadores.items || {}).find((x) => x.dni === dni);
+        const c = j ? cuentas.items?.[j.id] : null;
+        // Se calcula el hash aunque no exista la cuenta, para no delatar qué DNI tienen cuenta.
+        const calculado = await hashClave(String(body.clave || ''), c?.sal, c?.iter);
+        if (!c?.hash || !igualSeguro(calculado.hash, c.hash)) {
+          await sumarIntento(claveIntentos);
+          await espera(400);
+          throw new HttpError(401, 'DNI o contraseña incorrectos.');
+        }
+        await store.delete(claveIntentos);
+        await mutar('cuentas', coleccionVacia, (doc) => {
+          if (doc.items[j.id]) doc.items[j.id].ultimoIngreso = new Date().toISOString();
+          return { doc, valor: true };
+        });
+        const sesion = await crearSesion({ tipo: 'cuenta', jugadorId: j.id, v: c.v, recordar });
+        return json({ sesion, rol: c.esCapitan ? 'capitan' : 'jugador', tipo: 'cuenta', jugadorId: j.id });
       }
-      return json({ rol });
+      const clave = String(body.clave || '').trim();
+      if (clave && igualSeguro(clave, claveCapitan())) {
+        const sesion = await crearSesion({ tipo: 'capitan', huellaClave: await huella(claveCapitan()), recordar });
+        return json({ sesion, rol: 'capitan', tipo: 'capitan', jugadorId: null });
+      }
+      if (clave && claveEquipo() && igualSeguro(clave, claveEquipo())) {
+        if (!(await claveEquipoActiva())) throw new HttpError(401, 'La clave del equipo ya no se usa. Entrá con tu DNI y tu contraseña.');
+        const sesion = await crearSesion({ tipo: 'equipo', huellaClave: await huella(claveEquipo()), recordar });
+        return json({ sesion, rol: 'jugador', tipo: 'equipo', jugadorId: null });
+      }
+      await espera(600);
+      throw new HttpError(401, 'Esa clave no es correcta.');
+    }
+
+    // Primera vez: código del capitán + DNI + contraseña nueva.
+    if (recurso === 'activar' && m === 'POST') {
+      if (!configurado()) throw new HttpError(503, 'Falta configurar CLAVE_CAPITAN en Netlify.');
+      const body = await leerCuerpo(req);
+      const dni = soloDigitos(body.dni);
+      if (dni.length < 6 || dni.length > 9) throw new HttpError(400, 'Escribí tu DNI sin puntos, por ejemplo 30123456.');
+      const clave = validarClaveNueva(body.clave);
+      const codigo = normalizarCodigo(body.codigo);
+      const hashCodigo = await sha256('codigo:' + codigo);
+      const [jugadores, cuentas] = await Promise.all([leer('jugadores', coleccionVacia), leer('cuentas', coleccionVacia)]);
+      const jid = Object.keys(cuentas.items || {}).find((k) => {
+        const c = cuentas.items[k];
+        return c.codigo && c.codigo.hash === hashCodigo && Date.parse(c.codigo.vence) > Date.now();
+      });
+      if (!codigo || !jid) {
+        await espera(600);
+        throw new HttpError(400, 'El código no es válido o ya venció. Pedile uno nuevo al capitán.');
+      }
+      const j = jugadores.items?.[jid];
+      if (!j) throw new HttpError(404, 'La ficha de ese código ya no existe. Avisale al capitán.');
+      if (j.dni && j.dni !== dni) throw new HttpError(400, 'Ese DNI no coincide con el de tu ficha. Revisalo o avisale al capitán.');
+      if (Object.values(jugadores.items).some((o) => o.id !== jid && o.dni === dni)) throw new HttpError(409, 'Ese DNI ya está en otra ficha. Avisale al capitán.');
+      if (!j.dni) {
+        await mutar('jugadores', coleccionVacia, (doc) => {
+          if (doc.items[jid]) { doc.items[jid].dni = dni; doc.items[jid].actualizado = new Date().toISOString(); }
+          return { doc, valor: true };
+        });
+      }
+      const h = await hashClave(clave);
+      const cuenta = await mutar('cuentas', coleccionVacia, (doc) => {
+        const c = doc.items[jid];
+        if (!c?.codigo || c.codigo.hash !== hashCodigo) throw new HttpError(400, 'El código ya se usó. Pedile uno nuevo al capitán.');
+        Object.assign(c, h, { codigo: null, v: (c.v || 0) + 1, activada: new Date().toISOString(), ultimoIngreso: new Date().toISOString() });
+        return { doc, valor: c };
+      });
+      const sesion = await crearSesion({ tipo: 'cuenta', jugadorId: jid, v: cuenta.v, recordar: body.recordar !== false });
+      return json({ sesion, rol: cuenta.esCapitan ? 'capitan' : 'jugador', tipo: 'cuenta', jugadorId: jid });
+    }
+
+    if (recurso === 'salir' && m === 'POST') {
+      const token = (req.headers.get('x-sesion') || '').trim();
+      if (/^[a-f0-9]{64}$/.test(token)) await store.delete(`sesiones/${await sha256(token)}`);
+      return json({ ok: true });
+    }
+
+    // Cambiar la propia contraseña (cierra la sesión en los otros dispositivos).
+    if (recurso === 'cuenta' && id === 'clave' && m === 'POST') {
+      const a = await exigir(req, 'jugador');
+      if (a.tipo !== 'cuenta') throw new HttpError(400, 'Entraste con una clave general: no hay contraseña propia para cambiar.');
+      const body = await leerCuerpo(req);
+      const nueva = validarClaveNueva(body.nueva);
+      const c = (await leer('cuentas', coleccionVacia)).items?.[a.jugadorId];
+      const actual = await hashClave(String(body.actual || ''), c.sal, c.iter);
+      if (!igualSeguro(actual.hash, c.hash)) { await espera(400); throw new HttpError(400, 'La contraseña actual no es correcta.'); }
+      const h = await hashClave(nueva);
+      const cuenta = await mutar('cuentas', coleccionVacia, (doc) => {
+        Object.assign(doc.items[a.jugadorId], h, { v: (doc.items[a.jugadorId].v || 0) + 1 });
+        return { doc, valor: doc.items[a.jugadorId] };
+      });
+      const sesion = await crearSesion({ tipo: 'cuenta', jugadorId: a.jugadorId, v: cuenta.v, recordar: body.recordar !== false });
+      return json({ ok: true, sesion });
+    }
+
+    // Accesos de cada jugador (solo capitán)
+    if (recurso === 'cuentas' && id) {
+      if (!ID_VALIDO.test(id)) throw new HttpError(400, 'Identificador inválido.');
+      await exigir(req, 'capitan');
+      const jugadores = await leer('jugadores', coleccionVacia);
+      if (!jugadores.items?.[id]) throw new HttpError(404, 'No encontramos a ese jugador.');
+      const nueva = () => ({ hash: null, v: 0, esCapitan: false, codigo: null, creada: new Date().toISOString() });
+
+      if (sub === 'codigo' && m === 'POST') {
+        const codigo = nuevoCodigo();
+        const vence = new Date(Date.now() + VIGENCIA_CODIGO).toISOString();
+        const hashCodigo = await sha256('codigo:' + codigo);
+        await mutar('cuentas', coleccionVacia, (doc) => {
+          doc.items[id] ||= nueva();
+          doc.items[id].codigo = { hash: hashCodigo, vence };
+          return { doc, valor: true };
+        });
+        return json({ codigo: formatoCodigo(codigo), vence, cuentas: resumenCuentas(await leer('cuentas', coleccionVacia)) });
+      }
+      if (!sub && m === 'PUT') {
+        const body = await leerCuerpo(req);
+        await mutar('cuentas', coleccionVacia, (doc) => {
+          doc.items[id] ||= nueva();
+          if (typeof body.esCapitan === 'boolean') doc.items[id].esCapitan = body.esCapitan;
+          return { doc, valor: true };
+        });
+        return json({ cuentas: resumenCuentas(await leer('cuentas', coleccionVacia)) });
+      }
+      if (!sub && m === 'DELETE') {
+        await mutar('cuentas', coleccionVacia, (doc) => {
+          const c = doc.items[id];
+          if (c) Object.assign(c, { hash: null, sal: null, codigo: null, v: (c.v || 0) + 1 });
+          return { doc, valor: true };
+        });
+        return json({ cuentas: resumenCuentas(await leer('cuentas', coleccionVacia)) });
+      }
     }
 
     if (recurso === 'publico' && m === 'GET') {
-      const d = await datosCompletos();
+      const d = await datosCompletos({ rol: 'capitan' });
       return json({ equipo: d.config.equipo, torneos: torneosPublicos(d.torneos, d.jugadores) });
     }
 
     if (recurso === 'datos' && m === 'GET') {
-      const rol = exigir(req, 'jugador');
-      return json({ ...(await datosCompletos(rol)), rol });
+      const a = await exigir(req, 'jugador');
+      const { _cfg, ...d } = await datosCompletos(a);
+      const extra = {};
+      if (a.rol === 'capitan') {
+        extra.cuentas = resumenCuentas(await leer('cuentas', coleccionVacia));
+        extra.acceso = { claveEquipoDisponible: Boolean(claveEquipo()), claveEquipoActiva: await claveEquipoActiva(_cfg) };
+      }
+      return json({ ...d, ...extra, rol: a.rol, tipo: a.tipo, yo: a.jugadorId });
     }
 
     if (recurso === 'config' && m === 'PUT') {
-      exigir(req, 'capitan');
+      await exigir(req, 'capitan');
       const body = limpiar(await leerCuerpo(req)) || {};
       const valor = await mutar('config', configPorDefecto, (doc) => {
         if (body.equipo) doc.equipo = { nombre: String(body.equipo.nombre || doc.equipo?.nombre || 'Antártida'), lema: String(body.equipo.lema || '') };
+        if (body.acceso && typeof body.acceso.claveEquipo === 'boolean') doc.acceso = { ...(doc.acceso || {}), claveEquipo: body.acceso.claveEquipo };
         if (Array.isArray(body.encuesta)) {
           doc.encuesta = body.encuesta
             .filter((q) => q && ID_VALIDO.test(q.id) && !IDS_RESERVADOS.includes(q.id) && String(q.etiqueta || '').trim())
@@ -413,7 +682,7 @@ export function createHandler({ store, env }) {
     }
 
     if (recurso === 'importar' && m === 'POST') {
-      exigir(req, 'capitan');
+      await exigir(req, 'capitan');
       const body = limpiar(await leerCuerpo(req, MAX_IMPORT)) || {};
       for (const col of COLECCIONES) {
         if (!Array.isArray(body[col])) throw new HttpError(400, `El respaldo no tiene "${col}".`);
@@ -429,9 +698,8 @@ export function createHandler({ store, env }) {
 
     if (recurso === 'fotos' && id) {
       if (!ID_VALIDO.test(id)) throw new HttpError(400, 'Identificador inválido.');
-      const rol = exigir(req, 'jugador');
+      const a = await exigir(req, 'jugador');
       const clave = `fotos/${id}`;
-      const cfg = await leer('config', configPorDefecto);
 
       if (m === 'GET') {
         const r = await store.getWithMetadata(clave, { type: 'json' });
@@ -440,6 +708,9 @@ export function createHandler({ store, env }) {
         const cache = url.searchParams.get('v') ? { 'cache-control': 'private, max-age=31536000, immutable' } : {};
         return json(r.data, 200, cache);
       }
+
+      exigirPropio(a, id);
+      const cfg = await leer('config', configPorDefecto);
 
       if (m === 'PUT') {
         const body = await leerCuerpo(req);
@@ -457,7 +728,7 @@ export function createHandler({ store, env }) {
           j.actualizado = new Date().toISOString();
           return { doc, valor: j };
         });
-        return json(paraRol(valor, rol, cfg));
+        return json(paraRol(valor, a, cfg));
       }
 
       if (m === 'DELETE') {
@@ -469,7 +740,7 @@ export function createHandler({ store, env }) {
           j.actualizado = new Date().toISOString();
           return { doc, valor: j };
         });
-        return json(paraRol(valor, rol, cfg));
+        return json(paraRol(valor, a, cfg));
       }
     }
 
@@ -478,7 +749,7 @@ export function createHandler({ store, env }) {
 
       // Resultado de una serie de torneo (cualquier jugador del equipo)
       if (recurso === 'torneos' && sub === 'series' && subId && m === 'PUT') {
-        exigir(req, 'jugador');
+        await exigir(req, 'jugador');
         const body = await leerCuerpo(req);
         const resultado = validarResultadoSerie(limpiar(body.partidos));
         const valor = await mutar('torneos', coleccionVacia, (doc) => {
@@ -495,28 +766,33 @@ export function createHandler({ store, env }) {
       }
 
       if (m === 'PUT') {
-        const rol = exigir(req, recurso === 'torneos' ? 'capitan' : 'jugador');
+        const a = await exigir(req, recurso === 'torneos' ? 'capitan' : 'jugador');
+        if (recurso === 'jugadores') exigirPropio(a, id);
         const body = await leerCuerpo(req);
         const cfg = recurso === 'jugadores' ? await leer('config', configPorDefecto) : null;
+        const cuentas = recurso === 'jugadores' ? await leer('cuentas', coleccionVacia) : null;
         const valor = await mutar(recurso, coleccionVacia, (doc) => {
           const previo = doc.items[id];
           let item;
-          if (recurso === 'jugadores') item = validarJugador(body, id, previo, rol, cfg);
-          else if (recurso === 'partidos') item = validarPartido({ ...body, creado: previo?.creado }, id);
+          if (recurso === 'jugadores') item = validarJugador(body, id, previo, a, cfg, { otros: Object.values(doc.items), cuenta: cuentas.items?.[id] });
+          else if (recurso === 'partidos') item = validarPartido(body, id, previo, a);
           else item = fusionarTorneo(body, id, previo);
           doc.items[id] = item;
           return { doc, valor: item };
         });
-        return json(recurso === 'jugadores' ? paraRol(valor, rol, cfg) : valor);
+        return json(recurso === 'jugadores' ? paraRol(valor, a, cfg) : valor);
       }
 
       if (m === 'DELETE') {
-        exigir(req, recurso === 'partidos' ? 'jugador' : 'capitan');
+        await exigir(req, recurso === 'partidos' ? 'jugador' : 'capitan');
         await mutar(recurso, coleccionVacia, (doc) => {
           delete doc.items[id];
           return { doc, valor: true };
         });
-        if (recurso === 'jugadores') await store.delete(`fotos/${id}`).catch(() => {});
+        if (recurso === 'jugadores') {
+          await store.delete(`fotos/${id}`).catch(() => {});
+          await mutar('cuentas', coleccionVacia, (doc) => { delete doc.items[id]; return { doc, valor: true }; });
+        }
         return json({ ok: true });
       }
     }

@@ -1,5 +1,5 @@
 import { html, raw, icono, avatar, avisar, conBoton } from '../ui.js';
-import { estado, sesion, api, jugador, jugadoresActivos, nombreJugador, definirYo, esCapitan } from '../datos.js';
+import { estado, sesion, api, jugador, jugadoresActivos, nombreJugador, definirYo, esCapitan, tieneCuenta } from '../datos.js';
 import { idCorto } from '../stats.js';
 import { IDS_RESERVADOS, visibilidad } from '../core.js';
 import { campoPregunta, leerPregunta } from '../componentes.js';
@@ -20,13 +20,18 @@ function elegirQuienSos() {
   </section>`;
 }
 
-// Campo privado: el capitán ve el valor; un jugador solo ve si ya está cargado.
-function campoPrivado(id, etiqueta, j, { placeholder, inputmode }) {
-  const cargado = !esCapitan() && j.privados?.[id];
+// ¿Quien mira esta ficha ve sus datos privados? El capitán siempre; el dueño,
+// si entró con su cuenta. Con la clave compartida, nadie.
+const veTodo = (j) => esCapitan() || (tieneCuenta() && j?.id === sesion.yo);
+
+// Campo privado: quien lo puede ver ve el valor; el resto solo si está cargado.
+function campoPrivado(id, etiqueta, j, { placeholder, inputmode, ayuda = '' }) {
+  const ve = veTodo(j);
+  const cargado = !ve && j.privados?.[id];
   return html`<div class="campo"><label for="${id}">${etiqueta}</label>
-    <input type="text" id="${id}" name="${id}" value="${esCapitan() ? j[id] || '' : ''}" ${inputmode ? raw(`inputmode="${inputmode}"`) : ''} autocomplete="off"
+    <input type="text" id="${id}" name="${id}" value="${ve ? j[id] || '' : ''}" ${inputmode ? raw(`inputmode="${inputmode}"`) : ''} autocomplete="off"
       placeholder="${cargado ? 'Ya está cargado. Escribí otro solo para cambiarlo.' : placeholder}">
-    ${cargado ? html`<span class="ayuda">Ya está cargado.</span>` : ''}</div>`;
+    ${cargado ? html`<span class="ayuda">Ya está cargado.</span>` : ayuda ? html`<span class="ayuda">${ayuda}</span>` : ''}</div>`;
 }
 
 function formulario(j, { nuevo }) {
@@ -37,9 +42,9 @@ function formulario(j, { nuevo }) {
   const notas = esCapitan() ? preguntas.filter((q) => visibilidad(q) === 'notas') : [];
   const campo = (q) => {
     if (visibilidad(q) !== 'capitan') return campoPregunta(q, j.ficha?.[q.id]);
-    const respondida = !esCapitan() && j.privados?.ficha?.[q.id];
+    const respondida = !veTodo(j) && j.privados?.ficha?.[q.id];
     return campoPregunta({ ...q, requerido: q.requerido && !respondida }, j.ficha?.[q.id], {
-      aviso: html`<span class="ayuda aviso-privado">${icono('candado')}Solo la ve el capitán.${respondida ? ' Ya la respondiste: contestá de nuevo solo si querés cambiar tu respuesta.' : ''}</span>`,
+      aviso: html`<span class="ayuda aviso-privado">${icono('candado')}${veTodo(j) && !esCapitan() ? 'Solo la ven vos y el capitán.' : 'Solo la ve el capitán.'}${respondida ? ' Ya la respondiste: contestá de nuevo solo si querés cambiar tu respuesta.' : ''}</span>`,
     });
   };
   return html`<form id="form-ficha" novalidate>
@@ -79,9 +84,9 @@ function formulario(j, { nuevo }) {
 
       <div class="bloque-privado">
         <p class="tit">${icono('candado')}Para la inscripción al torneo</p>
-        <p>Estos datos solo los ve el capitán.</p>
+        <p>${veTodo(j) && !esCapitan() ? 'Estos datos solo los ven vos y el capitán.' : 'Estos datos solo los ve el capitán.'}</p>
         <div class="fila-campos dos">
-          ${campoPrivado('dni', 'DNI', j, { placeholder: 'Sin puntos, ej.: 30123456', inputmode: 'numeric' })}
+          ${campoPrivado('dni', 'DNI', j, { placeholder: 'Sin puntos, ej.: 30123456', inputmode: 'numeric', ayuda: tieneCuenta() && j.id === sesion.yo ? 'Es tu usuario para entrar al sitio.' : '' })}
           ${campoPrivado('socioGeba', 'Nº de socio GEBA', j, { placeholder: 'Como figura en el carnet' })}
         </div>
       </div>
@@ -97,7 +102,7 @@ function formulario(j, { nuevo }) {
     </section>` : ''}
     <div class="acciones seccion">
       <button class="btn" type="submit">${nuevo ? 'Guardar mi ficha' : 'Guardar ficha'}</button>
-      ${!nuevo && sesion.yo === j.id ? html`<button class="btn sec" type="button" data-accion="no-soy">No soy ${j.nombre}</button>` : ''}
+      ${!nuevo && sesion.yo === j.id && !tieneCuenta() ? html`<button class="btn sec" type="button" data-accion="no-soy">No soy ${j.nombre}</button>` : ''}
     </div>
   </form>`;
 }
@@ -175,13 +180,14 @@ function montarFormulario(raiz, ctx, existente, { esPropia }) {
     if (!genero) return avisar('Elegí si jugás en caballeros o damas.', 'error');
     const dni = form.dni.value.replace(/\D/g, '');
     if (dni && (dni.length < 6 || dni.length > 9)) { form.dni.focus(); return avisar('Revisá el DNI: escribilo sin puntos, por ejemplo 30123456.', 'error'); }
+    if (!dni && tieneCuenta() && existente?.id === sesion.yo) { form.dni.focus(); return avisar('El DNI es tu usuario para entrar: no lo dejes vacío.', 'error'); }
     const fichaNueva = { ...(existente?.ficha || {}) };
     for (const q of preguntasEncuesta()) {
       const vis = visibilidad(q);
       if (vis === 'notas' && !esCapitan()) continue;
       const v = leerPregunta(form, q);
       const sinRespuesta = v === '' || (Array.isArray(v) && !v.length);
-      const yaRespondida = vis === 'capitan' && !esCapitan() && existente?.privados?.ficha?.[q.id];
+      const yaRespondida = vis === 'capitan' && !veTodo(existente) && existente?.privados?.ficha?.[q.id];
       if (q.requerido && vis !== 'notas' && sinRespuesta && !yaRespondida) return avisar(`Falta responder: ${q.etiqueta}`, 'error');
       fichaNueva[q.id] = v;
     }
@@ -208,7 +214,7 @@ function montarFormulario(raiz, ctx, existente, { esPropia }) {
       if (fotoNueva) guardado = await conBoton(boton, () => api.subirFoto(guardado.id, { tipo: fotoNueva.tipo, datos: fotoNueva.datos }));
       else if (quitarFoto) guardado = await conBoton(boton, () => api.borrarFoto(guardado.id));
       delete form.dataset.sucio;
-      if (esPropia) definirYo(guardado.id);
+      if (esPropia && !tieneCuenta()) definirYo(guardado.id);
       avisar(esPropia ? '¡Listo! Tu ficha quedó guardada.' : 'Ficha guardada.');
       ctx.ir(`/jugador/${guardado.id}`);
     } catch (ex) { avisar(ex.message, 'error'); }
@@ -223,6 +229,7 @@ const miFicha = {
   formulario: true,
   render() {
     const yo = jugador(sesion.yo);
+    if (tieneCuenta() && !yo) return html`<div class="vacio"><p>No encontramos tu ficha. Avisale al capitán.</p></div>`;
     return yo ? formulario(yo, { nuevo: false }) : elegirQuienSos();
   },
   montar(raiz, ctx) {
@@ -243,9 +250,11 @@ const nueva = {
   subtitulo: 'Para quien se suma al equipo',
   volver: { href: '#/plantel', texto: 'Plantel' },
   formulario: true,
-  render: () => formulario(null, { nuevo: true }),
+  render: () => (tieneCuenta() && !esCapitan()
+    ? html`<div class="vacio"><p>Las fichas de jugadores nuevos las suma el capitán. Pasale el nombre y te manda el código para entrar.</p></div>`
+    : formulario(null, { nuevo: true })),
   // Si la carga otro (por ej. el capitán), no se marca este dispositivo como suyo.
-  montar: (raiz, ctx) => montarFormulario(raiz, ctx, null, { esPropia: !sesion.yo }),
+  montar: (raiz, ctx) => montarFormulario(raiz, ctx, null, { esPropia: !sesion.yo && !tieneCuenta() }),
 };
 
 const editar = {
@@ -257,6 +266,7 @@ const editar = {
     const j = jugador(params.id);
     if (!j) return html`<div class="vacio"><p>No encontramos esa ficha.</p></div>`;
     if (j.id !== sesion.yo && !esCapitan()) {
+      if (tieneCuenta()) return html`<div class="vacio"><p>Solo podés editar tu propia ficha.</p><a class="btn sec" href="#/mi-ficha">Ir a mi ficha</a></div>`;
       return html`<div class="vacio"><p>Cada uno completa su propia ficha. Si sos ${nombreJugador(j, true)}, marcá que sos vos.</p>
         <button class="btn" type="button" data-soy="${j.id}">Soy ${j.nombre}</button></div>`;
     }

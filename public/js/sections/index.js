@@ -9,6 +9,7 @@ import plantel from './plantel.js';
 import estadisticas from './estadisticas.js';
 import miFicha from './mi-ficha.js';
 import capitan from './capitan.js';
+import miCuenta from './mi-cuenta.js';
 import tablaPublica from './tabla-publica.js';
 
-export default [inicio, partidos, torneos, plantel, estadisticas, miFicha, capitan, tablaPublica].flat();
+export default [inicio, partidos, torneos, plantel, estadisticas, miFicha, miCuenta, capitan, tablaPublica].flat();

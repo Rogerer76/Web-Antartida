@@ -1,7 +1,7 @@
 // Arranque, sesión, navegación y enrutador.
 import secciones from './sections/index.js';
 import { html, raw, icono, escudo, marcaChica, facetas, avisar } from './ui.js';
-import { sesion, estado, detectarModo, ingresar, cargarTodo, cerrarSesion, esCapitan, ErrorApi, cargarFotos } from './datos.js';
+import { sesion, estado, detectarModo, ingresar, activar, cargarTodo, cerrarSesion, esCapitan, tieneCuenta, jugador, nombreJugador, ErrorApi, cargarFotos } from './datos.js';
 
 const raiz = document.getElementById('app');
 let rutaAnterior = '';
@@ -43,41 +43,86 @@ function pantallaError(mensaje) {
   document.getElementById('reintentar').onclick = () => location.reload();
 }
 
-function pantallaLogin({ configurado = true, mensaje = '' } = {}) {
+// Pantalla de ingreso. Modos: 'dni' (DNI y contraseña), 'codigo' (primera vez)
+// y 'clave' (llave del capitán o clave compartida del equipo).
+let configuradoSitio = true;
+
+function pantallaLogin({ configurado = configuradoSitio, mensaje = '', modo = 'dni' } = {}) {
+  configuradoSitio = configurado;
   document.title = 'Ingresar · Antártida';
+  const pest = (m, txt) => html`<button type="button" class="${modo === m ? 'activa' : ''}" data-modo="${m}" aria-pressed="${modo === m}">${txt}</button>`;
+  const recordar = html`<label class="check" style="margin:4px 0 14px"><input type="checkbox" name="recordar" checked> Recordarme en este dispositivo</label>`;
+  let cuerpo;
+  if (!configurado) {
+    cuerpo = html`<h1>Falta un paso</h1><p class="muted chico">En Netlify, cargá la variable de entorno <strong>CLAVE_CAPITAN</strong>
+      y volvé a publicar el sitio. Está explicado en el README.</p>`;
+  } else if (modo === 'codigo') {
+    cuerpo = html`<h1>Activá tu cuenta</h1>
+      <p class="muted chico">Usá el código que te mandó el capitán. Tu usuario va a ser tu DNI.</p>
+      <div class="campo"><label for="codigo">Código</label><input type="text" id="codigo" name="codigo" autocomplete="one-time-code" autocapitalize="characters" placeholder="Ej.: K7MQ-4XPA" required></div>
+      <div class="campo"><label for="dni">DNI</label><input type="text" id="dni" name="dni" inputmode="numeric" autocomplete="username" placeholder="Sin puntos" required></div>
+      <div class="campo"><label for="clave">Elegí una contraseña</label><input type="password" id="clave" name="clave" autocomplete="new-password" minlength="6" required><span class="ayuda">Al menos 6 caracteres.</span></div>
+      <div class="campo"><label for="clave2">Repetila</label><input type="password" id="clave2" name="clave2" autocomplete="new-password" required></div>
+      ${recordar}
+      <p class="error" id="error-login" role="alert">${mensaje}</p>
+      <button class="btn" style="width:100%" type="submit">Activar y entrar</button>`;
+  } else if (modo === 'clave') {
+    cuerpo = html`<h1>Clave general</h1>
+      <p class="muted chico">${sesion.claveEquipo ? 'La clave compartida del equipo o la llave del capitán.' : 'La llave del capitán. Los jugadores entran con su DNI.'}</p>
+      <div class="campo"><label for="clave">Clave</label><input type="password" id="clave" name="clave" autocomplete="current-password" required></div>
+      ${recordar}
+      <p class="error" id="error-login" role="alert">${mensaje}</p>
+      <button class="btn" style="width:100%" type="submit">Entrar</button>`;
+  } else {
+    cuerpo = html`<h1>Hola, equipo</h1>
+      <div class="campo"><label for="dni">DNI</label><input type="text" id="dni" name="dni" inputmode="numeric" autocomplete="username" placeholder="Sin puntos" required></div>
+      <div class="campo"><label for="clave">Contraseña</label><input type="password" id="clave" name="clave" autocomplete="current-password" required></div>
+      ${recordar}
+      <p class="error" id="error-login" role="alert">${mensaje}</p>
+      <button class="btn" style="width:100%" type="submit">Entrar</button>
+      <p class="muted chico" style="margin:12px 0 0">¿Te olvidaste la contraseña? Pedile al capitán un código nuevo.</p>`;
+  }
   raiz.innerHTML = String(html`<div class="login">${facetas()}<div class="caja">
     <div class="escudo">${escudo()}</div>
+    ${configurado ? html`<div class="modos-login" role="group" aria-label="Forma de entrar">${pest('dni', 'Entrar')}${pest('codigo', 'Tengo un código')}${pest('clave', 'Clave general')}</div>` : ''}
     <form id="form-login" novalidate>
-      <h1>Hola, equipo</h1>
-      ${configurado
-        ? html`<p class="muted chico">Ingresá la clave que compartió el capitán. Si sos el capitán, usá la tuya.</p>
-          <div class="campo"><label for="clave">Clave</label>
-            <input type="password" id="clave" name="clave" autocomplete="current-password" required></div>
-          <p class="error" id="error-login" role="alert">${mensaje}</p>
-          <button class="btn" style="width:100%" type="submit">Entrar</button>`
-        : html`<p class="muted chico">Falta un paso de configuración: en Netlify, cargá las variables de entorno
-            <strong>CLAVE_EQUIPO</strong> y <strong>CLAVE_CAPITAN</strong> y volvé a publicar el sitio. Está explicado en el README.</p>`}
-      <p class="chico" style="margin-top:16px"><a href="#/tabla">Ver la tabla del torneo sin clave</a></p>
+      ${cuerpo}
+      ${sesion.modo === 'demo' && configurado ? html`<p class="pista-demo">Demo: entrá con DNI <strong>12345678</strong> y contraseña <strong>antartida</strong>, activá una cuenta con el código <strong>DEMO-2027</strong> o usá la clave general <strong>capitan</strong>.</p>` : ''}
+      <p class="chico" style="margin-top:16px"><a href="#/tabla">Ver la tabla del torneo sin entrar</a></p>
     </form></div></div>`);
+  raiz.querySelectorAll('[data-modo]').forEach((b) => b.addEventListener('click', () => pantallaLogin({ configurado, modo: b.dataset.modo })));
   const form = document.getElementById('form-login');
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const clave = form.clave.value.trim();
     const err = document.getElementById('error-login');
-    if (!clave) { err.textContent = 'Escribí la clave.'; return; }
+    const dato = (n) => (form.elements[n]?.value || '').trim();
+    const recordarSesion = form.elements.recordar?.checked !== false;
+    if (modo === 'dni' && (!dato('dni') || !dato('clave'))) { err.textContent = 'Completá tu DNI y tu contraseña.'; return; }
+    if (modo === 'clave' && !dato('clave')) { err.textContent = 'Escribí la clave.'; return; }
+    if (modo === 'codigo') {
+      if (!dato('codigo') || !dato('dni') || !form.clave.value) { err.textContent = 'Completá el código, tu DNI y la contraseña.'; return; }
+      if (form.clave.value.length < 6) { err.textContent = 'La contraseña tiene que tener al menos 6 caracteres.'; return; }
+      if (form.clave.value !== form.clave2.value) { err.textContent = 'Las dos contraseñas no coinciden.'; return; }
+    }
     const b = form.querySelector('button[type=submit]');
     b.disabled = true;
     try {
-      await ingresar(clave);
+      if (modo === 'codigo') await activar({ codigo: dato('codigo'), dni: dato('dni'), clave: form.clave.value, recordar: recordarSesion });
+      else if (modo === 'clave') await ingresar({ clave: dato('clave'), recordar: recordarSesion });
+      else await ingresar({ dni: dato('dni'), clave: form.clave.value, recordar: recordarSesion });
       await cargar();
       rutaAnterior = '';
-      rutear();
+      // Al activar la cuenta se va directo a la ficha; si no, a donde estaba.
+      const destino = modo === 'codigo' ? '/mi-ficha' : leerHash().ruta === '/activar' ? '/' : null;
+      if (destino && leerHash().ruta !== destino) location.hash = '#' + destino;
+      else rutear();
+      if (modo === 'codigo') avisar('¡Listo! Ya tenés tu cuenta. Completá tu ficha cuando quieras.');
     } catch (ex) {
       err.textContent = ex.message;
       b.disabled = false;
     }
   });
-  form?.clave?.focus();
+  form?.querySelector('input')?.focus();
 }
 
 async function cargar() {
@@ -99,6 +144,15 @@ function activo(s, ruta) {
   return primera === base || (s.nav?.tambien || []).includes(primera);
 }
 
+function quienEntro() {
+  if (tieneCuenta()) {
+    const frase = `Entraste como ${nombreJugador(jugador(sesion.yo))}${esCapitan() ? ', con permisos de capitán' : ''}`;
+    return frase.endsWith('.') ? frase : frase + '.';
+  }
+  if (sesion.tipo === 'capitan') return 'Entraste con la llave del capitán.';
+  return 'Entraste con la clave del equipo.';
+}
+
 function shell({ seccion, ctx, cuerpo }) {
   const { ruta } = leerHash();
   const items = itemsNav();
@@ -114,7 +168,7 @@ function shell({ seccion, ctx, cuerpo }) {
     <nav class="lateral" aria-label="Secciones">
       <a class="marca" href="#/">${marcaChica()}<strong>${(estado.config.equipo?.nombre || 'Antártida').toUpperCase()}</strong></a>
       ${items.map((s) => html`<a class="nav" href="#${s.ruta}" ${activo(s, ruta) ? raw('aria-current="page"') : ''}>${icono(s.nav.icono)}${s.nav.etiqueta}</a>`)}
-      <div class="pie">${esCapitan() ? 'Entraste como capitán.' : 'Entraste como jugador.'}<br><button type="button" data-accion="salir">Salir</button></div>
+      <div class="pie">${quienEntro()}<br><button type="button" data-accion="salir">Salir</button></div>
     </nav>
     <div class="principal">
       ${sesion.modo === 'demo'
@@ -142,10 +196,9 @@ function shell({ seccion, ctx, cuerpo }) {
 
 function enlazarShell() {
   raiz.querySelectorAll('[data-accion="salir"]').forEach((b) =>
-    b.addEventListener('click', () => {
-      cerrarSesion();
-      estado.cargado = false;
-      if (sesion.modo === 'demo') location.reload(); else pantallaLogin();
+    b.addEventListener('click', async () => {
+      await cerrarSesion();
+      pantallaLogin();
     })
   );
   const mas = raiz.querySelector('[data-accion="mas"]');
@@ -176,12 +229,13 @@ async function rutear() {
     return;
   }
 
-  if (!sesion.clave) return pantallaLogin({ configurado: true });
+  if (ruta === '/activar') return pantallaLogin({ modo: 'codigo' });
+  if (!sesion.token) return pantallaLogin();
   if (!estado.cargado) {
     pantallaCarga();
     try { await cargar(); } catch (e) {
-      if (e instanceof ErrorApi && e.status === 401) return pantallaLogin({ mensaje: 'La clave cambió. Ingresala de nuevo.' });
       if (e instanceof ErrorApi && e.status === 503) return pantallaLogin({ configurado: false });
+      if (e instanceof ErrorApi && e.status === 401) return pantallaLogin({ mensaje: 'Tu sesión venció. Volvé a entrar.' });
       return pantallaError(e.message);
     }
   }
@@ -218,7 +272,7 @@ document.addEventListener('visibilitychange', async () => {
 
 window.addEventListener('antartida:sesion-vencida', () => {
   estado.cargado = false;
-  pantallaLogin({ mensaje: 'Tu sesión venció o la clave cambió. Ingresala de nuevo.' });
+  pantallaLogin({ mensaje: 'Tu sesión venció o se cerró. Volvé a entrar.' });
 });
 
 window.addEventListener('hashchange', rutear);
@@ -227,6 +281,7 @@ window.addEventListener('hashchange', rutear);
   pantallaCarga();
   let info;
   try { info = await detectarModo(); } catch (e) { return pantallaError(e.message); }
+  configuradoSitio = info.configurado;
   if (!info.configurado && !leerHash().ruta.startsWith('/tabla')) return pantallaLogin({ configurado: false });
   rutear();
 })();

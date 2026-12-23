@@ -54,7 +54,7 @@ export function datosDemo() {
       nombre, apellido, apodo, genero,
       celular: `11 5555-${String(100 + i * 7).padStart(4, '0')}`, // números ficticios
       socioGeba: i % 6 === 5 ? '' : String(41000 + i * 137),
-      dni: '',
+      dni: i === 0 ? '12345678' : '', // DNI de ejemplo para probar el ingreso
       foto: '',
       nacimiento: i === 0 ? '1984-12-11' : `${anio}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`,
       activo: true,
@@ -174,5 +174,13 @@ export function datosDemo() {
   ];
 
   cfg.equipo = { nombre: 'Antártida', lema: 'Equipo de dobles' };
-  return { jugadores, partidos, torneos, config: cfg };
+  // Cuentas de ejemplo: Federico ya entra con DNI 12345678 y contraseña "antartida";
+  // Martín tiene pendiente el código DEMO-2027 para activar la suya.
+  const cuentas = {
+    items: {
+      j01: { hash: 'emWd2yuAOnm55XlUjJghUZWu6Dy5yflR0G9GjYFuW2k=', sal: 'koA0+Zp8yVNMqdZLZvEbXA==', iter: 120000, v: 1, esCapitan: false, codigo: null, activada: '2026-12-01T12:00:00.000Z', ultimoIngreso: '2026-12-20T21:10:00.000Z' },
+      j02: { hash: null, v: 0, esCapitan: false, codigo: { hash: '93e6f892bf3894ee311d790dc1e2cfc96dbcc3aa1d6149a2fffc53911ca361ed', vence: '2099-12-31T00:00:00.000Z' } },
+    },
+  };
+  return { jugadores, partidos, torneos, config: cfg, cuentas };
 }
