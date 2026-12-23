@@ -215,10 +215,10 @@ export function textoRespuesta(q, v) {
   return String(v);
 }
 
-export function campoPregunta(q, valor) {
+export function campoPregunta(q, valor, { aviso = '' } = {}) {
   const id = `q-${q.id}`;
   const req = q.requerido ? html` <span class="req" aria-hidden="true">*</span>` : '';
-  const ayuda = q.ayuda ? html`<span class="ayuda">${q.ayuda}</span>` : '';
+  const ayuda = html`${q.ayuda ? html`<span class="ayuda">${q.ayuda}</span>` : ''}${aviso}`;
   if (q.tipo === 'opcion' || q.tipo === 'multiple' || q.tipo === 'escala') {
     const ops = q.tipo === 'escala' ? ['1', '2', '3', '4', '5'] : q.opciones || [];
     const tipo = q.tipo === 'multiple' ? 'checkbox' : 'radio';

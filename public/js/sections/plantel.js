@@ -3,6 +3,7 @@ import { estado, sesion, jugador, jugadoresActivos, nombreJugador, nombreRef, es
 import { partidosNormalizados, filtrar, statsJugador, listaCompaneros, MODALIDADES } from '../stats.js';
 import { tarjetaJugador, listaPartidos, medidor, figuraGanados, forma, textoRespuesta } from '../componentes.js';
 import { preguntasEncuesta } from './mi-ficha.js';
+import { visibilidad } from '../core.js';
 
 const lista = {
   ruta: '/plantel',
@@ -80,9 +81,11 @@ const ficha = {
     const ps = filtrar(todos, { anio, origen });
     const s = statsJugador(j.id, ps);
     const preguntas = preguntasEncuesta();
-    const respondidas = preguntas.filter((q) => textoRespuesta(q, j.ficha?.[q.id]));
+    const respondidas = preguntas.filter((q) => visibilidad(q) === 'equipo' && textoRespuesta(q, j.ficha?.[q.id]));
     const destacadas = respondidas.filter((q) => q.enFicha);
     const otras = respondidas.filter((q) => !q.enFicha);
+    // Solo para el capitán: respuestas privadas del jugador y sus propias notas.
+    const privadas = esCapitan() ? preguntas.filter((q) => visibilidad(q) !== 'equipo') : [];
     const companeros = listaCompaneros(s).slice(0, 6);
     const rivales = Object.values(s.rivales).sort((a, b) => b.pj - a.pj).slice(0, 5);
     const esYo = sesion.yo === j.id;
@@ -112,6 +115,14 @@ const ficha = {
               <dl class="otras-respuestas">${otras.map((q) => html`<dt>${q.etiqueta}</dt><dd>${textoRespuesta(q, j.ficha[q.id])}</dd>`)}</dl></details>`
           : ''}
       </section>
+
+      ${privadas.length ? html`<section class="seccion">
+        <div class="seccion-cab"><h2>Solo para vos</h2><a href="#/mi-ficha/${j.id}">Editar</a></div>
+        <div class="panel pad bloque-privado" style="padding-bottom:14px">
+          <p class="tit">${icono('candado')}Respuestas privadas del jugador y tus notas. Nadie más las ve.</p>
+          <dl class="otras-respuestas">${privadas.map((q) => html`<dt>${q.etiqueta} <span class="etiqueta-vis">${visibilidad(q) === 'notas' ? 'tu nota' : 'respondió el jugador'}</span></dt>
+            <dd>${textoRespuesta(q, j.ficha?.[q.id]) || html`<span class="muted">${visibilidad(q) === 'notas' ? 'Sin completar' : 'Sin responder'}</span>`}</dd>`)}</dl>
+        </div></section>` : ''}
 
       <section class="seccion">
         <div class="seccion-cab"><h2>Números</h2>

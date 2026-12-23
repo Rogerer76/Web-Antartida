@@ -157,6 +157,42 @@ assert.equal(r.status, 404);
 r = await call('PUT', '/config', { encuesta: [{ id: 'celular', etiqueta: 'Celular', tipo: 'texto' }, { id: 'q2', etiqueta: 'Otra', tipo: 'texto' }] }, 'capi123');
 assert.deepEqual(r.data.encuesta.map((q) => q.id), ['q2']);
 
+// Preguntas privadas
+r = await call('PUT', '/config', { encuesta: [
+  { id: 'golpe', etiqueta: 'Mejor golpe', tipo: 'texto' },
+  { id: 'salud', etiqueta: '¿Alguna lesión?', tipo: 'texto', visibilidad: 'capitan' },
+  { id: 'nivel', etiqueta: 'Nivel según el capitán', tipo: 'escala', visibilidad: 'notas' },
+] }, 'capi123');
+assert.deepEqual(r.data.encuesta.map((q) => q.visibilidad), ['equipo', 'capitan', 'notas']);
+// El jugador responde la pública y la privada; intenta escribir la nota del capitán
+r = await call('PUT', '/jugadores/j2', { nombre: 'Beto', ficha: { golpe: 'Drive', salud: 'Rodilla', nivel: '5' } }, 'raqueta');
+assert.equal(r.data.ficha.golpe, 'Drive');
+assert.equal(r.data.ficha.salud, undefined, 'el jugador no recibe la respuesta privada');
+assert.equal(r.data.privados.ficha.salud, true);
+// El capitán ve la privada y la nota no quedó escrita por el jugador
+r = await call('GET', '/datos', null, 'capi123');
+let beto = r.data.jugadores.find((j) => j.id === 'j2');
+assert.equal(beto.ficha.salud, 'Rodilla');
+assert.equal(beto.ficha.nivel, undefined, 'un jugador no puede escribir notas del capitán');
+// El capitán escribe la nota
+await call('PUT', '/jugadores/j2', { ...beto, ficha: { ...beto.ficha, nivel: '4' } }, 'capi123');
+// Como jugador: no ve ni la pregunta de notas ni las respuestas privadas
+r = await call('GET', '/datos', null, 'raqueta');
+assert.deepEqual(r.data.config.encuesta.map((q) => q.id), ['golpe', 'salud']);
+beto = r.data.jugadores.find((j) => j.id === 'j2');
+assert.equal(JSON.stringify(beto).includes('Rodilla'), false);
+assert.equal(beto.ficha.nivel, undefined);
+assert.equal(beto.privados.ficha.nivel, undefined, 'ni siquiera sabe si hay nota');
+// El jugador vuelve a guardar sin tocar lo privado: no se pierde nada
+await call('PUT', '/jugadores/j2', { ...beto, ficha: { ...beto.ficha, golpe: 'Revés' } }, 'raqueta');
+r = await call('GET', '/datos', null, 'capi123');
+beto = r.data.jugadores.find((j) => j.id === 'j2');
+assert.deepEqual([beto.ficha.golpe, beto.ficha.salud, beto.ficha.nivel], ['Revés', 'Rodilla', '4']);
+// El jugador puede cambiar su respuesta privada
+await call('PUT', '/jugadores/j2', { nombre: 'Beto', ficha: { salud: 'Ninguna' } }, 'raqueta');
+r = await call('GET', '/datos', null, 'capi123');
+assert.equal(r.data.jugadores.find((j) => j.id === 'j2').ficha.salud, 'Ninguna');
+
 // Sin claves configuradas
 const sinClaves = createHandler({ store, env: () => '' });
 const res = await sinClaves(new Request('https://x.test/api/datos', { headers: { 'x-clave': 'x' } }));

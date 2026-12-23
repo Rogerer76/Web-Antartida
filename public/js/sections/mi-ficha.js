@@ -1,7 +1,7 @@
 import { html, raw, icono, avatar, avisar, conBoton } from '../ui.js';
 import { estado, sesion, api, jugador, jugadoresActivos, nombreJugador, definirYo, esCapitan } from '../datos.js';
 import { idCorto } from '../stats.js';
-import { IDS_RESERVADOS } from '../core.js';
+import { IDS_RESERVADOS, visibilidad } from '../core.js';
 import { campoPregunta, leerPregunta } from '../componentes.js';
 
 // Preguntas de la encuesta (sin las que ahora son datos básicos, como "Celular").
@@ -33,6 +33,15 @@ function formulario(j, { nuevo }) {
   j ||= { nombre: '', apellido: '', apodo: '', genero: '', nacimiento: '', celular: '', dni: '', socioGeba: '', ficha: {} };
   const celular = j.celular || j.ficha?.celular || '';
   const preguntas = preguntasEncuesta();
+  const delJugador = preguntas.filter((q) => visibilidad(q) !== 'notas');
+  const notas = esCapitan() ? preguntas.filter((q) => visibilidad(q) === 'notas') : [];
+  const campo = (q) => {
+    if (visibilidad(q) !== 'capitan') return campoPregunta(q, j.ficha?.[q.id]);
+    const respondida = !esCapitan() && j.privados?.ficha?.[q.id];
+    return campoPregunta({ ...q, requerido: q.requerido && !respondida }, j.ficha?.[q.id], {
+      aviso: html`<span class="ayuda aviso-privado">${icono('candado')}Solo la ve el capitán.${respondida ? ' Ya la respondiste: contestá de nuevo solo si querés cambiar tu respuesta.' : ''}</span>`,
+    });
+  };
   return html`<form id="form-ficha" novalidate>
     <section class="panel pad seccion">
       <h2 style="margin-bottom:16px">Datos básicos</h2>
@@ -77,9 +86,14 @@ function formulario(j, { nuevo }) {
         </div>
       </div>
     </section>
-    ${preguntas.length ? html`<section class="panel pad seccion">
+    ${delJugador.length ? html`<section class="panel pad seccion">
       <h2 style="margin-bottom:16px">Tu juego</h2>
-      ${preguntas.map((q) => campoPregunta(q, j.ficha?.[q.id]))}
+      ${delJugador.map(campo)}
+    </section>` : ''}
+    ${notas.length ? html`<section class="panel pad seccion bloque-privado" style="padding-bottom:4px">
+      <h2 style="margin-bottom:4px">Notas del capitán</h2>
+      <p class="muted chico">Solo las ves vos. Los jugadores no ven estas preguntas.</p>
+      ${notas.map((q) => campoPregunta({ ...q, requerido: false }, j.ficha?.[q.id]))}
     </section>` : ''}
     <div class="acciones seccion">
       <button class="btn" type="submit">${nuevo ? 'Guardar mi ficha' : 'Guardar ficha'}</button>
@@ -163,8 +177,12 @@ function montarFormulario(raiz, ctx, existente, { esPropia }) {
     if (dni && (dni.length < 6 || dni.length > 9)) { form.dni.focus(); return avisar('Revisá el DNI: escribilo sin puntos, por ejemplo 30123456.', 'error'); }
     const fichaNueva = { ...(existente?.ficha || {}) };
     for (const q of preguntasEncuesta()) {
+      const vis = visibilidad(q);
+      if (vis === 'notas' && !esCapitan()) continue;
       const v = leerPregunta(form, q);
-      if (q.requerido && (v === '' || (Array.isArray(v) && !v.length))) return avisar(`Falta responder: ${q.etiqueta}`, 'error');
+      const sinRespuesta = v === '' || (Array.isArray(v) && !v.length);
+      const yaRespondida = vis === 'capitan' && !esCapitan() && existente?.privados?.ficha?.[q.id];
+      if (q.requerido && vis !== 'notas' && sinRespuesta && !yaRespondida) return avisar(`Falta responder: ${q.etiqueta}`, 'error');
       fichaNueva[q.id] = v;
     }
     const celular = form.celular.value.trim();

@@ -2,7 +2,14 @@ import { html, raw, icono, avisar, confirmar, conBoton, descargarArchivo, hoyISO
 import { estado, sesion, api, torneo, nombreJugador, cargarTodo, reiniciarDemo } from '../datos.js';
 import { idCorto, generarFixture, resultadoSerie, MODALIDADES } from '../stats.js';
 import { ESTADOS_TORNEO } from '../componentes.js';
-import { FORMATO_SERIE_POR_DEFECTO, PUNTOS_POR_DEFECTO, IDS_RESERVADOS } from '../core.js';
+import { FORMATO_SERIE_POR_DEFECTO, PUNTOS_POR_DEFECTO, IDS_RESERVADOS, visibilidad } from '../core.js';
+
+const QUIEN_VE = {
+  equipo: 'Todo el equipo',
+  capitan: 'Solo vos (la responde el jugador)',
+  notas: 'Solo vos (la completás vos: los jugadores no la ven)',
+};
+const QUIEN_VE_CORTO = { equipo: '', capitan: ', privada', notas: ', nota del capitán' };
 
 const TIPOS = { texto: 'Texto corto', parrafo: 'Texto largo', numero: 'Número', fecha: 'Fecha', opcion: 'Una opción', multiple: 'Varias opciones', escala: 'Escala del 1 al 5' };
 
@@ -55,7 +62,7 @@ const abiertas = new Set();
 function preguntaEditor(q, i, total) {
   const conOpciones = q.tipo === 'opcion' || q.tipo === 'multiple';
   return html`<details class="pregunta-edit" data-i="${i}" data-id="${q.id}" ${abiertas.has(q.id) ? raw('open') : ''}>
-    <summary><span class="txt">${q.etiqueta || 'Pregunta nueva'}<small>${TIPOS[q.tipo]}${q.requerido ? ', obligatoria' : ''}${q.enFicha ? ', en la ficha técnica' : ''}</small></span>${icono('bajar')}</summary>
+    <summary><span class="txt">${q.etiqueta || 'Pregunta nueva'}<small>${TIPOS[q.tipo]}${q.requerido && visibilidad(q) !== 'notas' ? ', obligatoria' : ''}${q.enFicha && visibilidad(q) === 'equipo' ? ', en la ficha técnica' : ''}${QUIEN_VE_CORTO[visibilidad(q)]}</small></span>${visibilidad(q) !== 'equipo' ? icono('candado') : ''}${icono('bajar')}</summary>
     <div class="fila-campos dos">
       <div class="campo"><label for="q${i}-et">Pregunta</label><input type="text" id="q${i}-et" data-ruta="${i}.etiqueta" value="${q.etiqueta}" placeholder="Ej.: ¿Cuál es tu mejor golpe?"></div>
       <div class="campo"><label for="q${i}-tipo">Tipo de respuesta</label>
@@ -63,11 +70,15 @@ function preguntaEditor(q, i, total) {
     </div>
     ${conOpciones ? html`<div class="campo"><label for="q${i}-op">Opciones (una por renglón)</label>
       <textarea id="q${i}-op" data-opciones="${i}" rows="4">${(q.opciones || []).join('\n')}</textarea></div>` : ''}
-    <div class="campo"><label for="q${i}-ay">Texto de ayuda (opcional)</label><input type="text" id="q${i}-ay" data-ruta="${i}.ayuda" value="${q.ayuda || ''}"></div>
+    <div class="fila-campos dos">
+      <div class="campo"><label for="q${i}-vis">¿Quién ve las respuestas?</label>
+        <select id="q${i}-vis" data-ruta="${i}.visibilidad" data-rerender="1">${Object.entries(QUIEN_VE).map(([k, v]) => html`<option value="${k}" ${visibilidad(q) === k ? raw('selected') : ''}>${v}</option>`)}</select></div>
+      <div class="campo"><label for="q${i}-ay">Texto de ayuda (opcional)</label><input type="text" id="q${i}-ay" data-ruta="${i}.ayuda" value="${q.ayuda || ''}"></div>
+    </div>
     <div class="acciones" style="justify-content:space-between">
       <span class="acciones">
-        <label class="check"><input type="checkbox" data-ruta="${i}.requerido" ${q.requerido ? raw('checked') : ''}> Obligatoria</label>
-        <label class="check"><input type="checkbox" data-ruta="${i}.enFicha" ${q.enFicha ? raw('checked') : ''}> Mostrar en la ficha técnica</label>
+        ${visibilidad(q) === 'notas' ? '' : html`<label class="check"><input type="checkbox" data-ruta="${i}.requerido" ${q.requerido ? raw('checked') : ''}> Obligatoria</label>`}
+        ${visibilidad(q) === 'equipo' ? html`<label class="check"><input type="checkbox" data-ruta="${i}.enFicha" ${q.enFicha ? raw('checked') : ''}> Mostrar en la ficha técnica</label>` : ''}
       </span>
       <span class="barra-herr">
         <button type="button" class="icono-btn" data-mover="${i}" data-dir="-1" ${i === 0 ? raw('disabled') : ''} aria-label="Subir pregunta">${icono('subir')}</button>
@@ -88,7 +99,7 @@ function tabEncuesta() {
       <p class="muted chico" style="margin:8px 0 0">Cada jugador entra con la clave del equipo, elige su nombre (o se suma como nuevo) y responde. Los datos básicos se piden siempre y no hace falta agregarlos como preguntas: foto, nombre, apellido, apodo, fecha de nacimiento, celular, si juega en caballeros o damas, DNI y Nº de socio GEBA (estos dos últimos solo los ves vos).</p>
     </div>
     <div id="editor-encuesta">${borradorEncuesta.map((q, i) => preguntaEditor(q, i, borradorEncuesta.length))}</div>
-    <p class="muted chico" style="margin-top:8px">Tocá una pregunta para editarla.</p>
+    <p class="muted chico" style="margin-top:8px">Tocá una pregunta para editarla. Las que tienen candado solo las ves vos, en la sección “Solo para vos” de la ficha de cada jugador: las privadas las responde el jugador (después ya no puede ver su respuesta) y las notas del capitán las completás vos (los jugadores no las ven).</p>
     <div class="acciones seccion">
       <button class="btn sec" type="button" data-accion="agregar-pregunta">${icono('mas_signo')}Agregar pregunta</button>
     </div>
@@ -132,7 +143,7 @@ function montarEncuesta(raiz, ctx) {
   });
   raiz.querySelector('[data-accion=agregar-pregunta]').addEventListener('click', () => {
     const id = 'q' + idCorto();
-    borradorEncuesta.push({ id, etiqueta: '', tipo: 'texto', opciones: [], requerido: false, enFicha: false, ayuda: '' });
+    borradorEncuesta.push({ id, etiqueta: '', tipo: 'texto', opciones: [], requerido: false, enFicha: false, visibilidad: 'equipo', ayuda: '' });
     abiertas.add(id);
     repintar();
     cont.querySelector('.pregunta-edit:last-child input')?.focus();
@@ -154,7 +165,7 @@ function montarEncuesta(raiz, ctx) {
 
 function tabPlantel() {
   const js = [...estado.jugadores].sort((a, b) => nombreJugador(a, true).localeCompare(nombreJugador(b, true), 'es'));
-  const preguntas = (estado.config.encuesta || []).filter((q) => !IDS_RESERVADOS.includes(q.id));
+  const preguntas = (estado.config.encuesta || []).filter((q) => !IDS_RESERVADOS.includes(q.id) && visibilidad(q) !== 'notas');
   const activos = js.filter((j) => j.activo !== false);
   const sinDni = activos.filter((j) => !j.dni).length;
   const sinSocio = activos.filter((j) => !j.socioGeba).length;

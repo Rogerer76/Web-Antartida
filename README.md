@@ -29,6 +29,12 @@ Usá claves de al menos 10 caracteres (una frase corta funciona bien). Si una cl
 - **Celular**: lo ve todo el equipo.
 - **DNI y Nº de socio GEBA**: solo los ve el capitán. Cada jugador los carga en su ficha, pero después de guardarlos no los vuelve a ver: solo ve que están cargados. Si deja el campo vacío al editar, se conserva lo que había; solo el capitán puede borrarlos. El servidor no se los manda a nadie que no tenga la clave de capitán.
 - **Planilla de inscripción**: en **Capitán → Plantel → Descargar planilla** sale un archivo (CSV, abre en Excel o Google Sheets) con apellido, nombre, DNI, Nº de socio, celular, fecha de nacimiento y categoría de los jugadores activos.
+- **Preguntas de la encuesta**: al crear o editar una pregunta elegís quién ve las respuestas:
+  - *Todo el equipo* (como hasta ahora).
+  - *Solo vos, la responde el jugador*: cada uno la contesta en su ficha, pero después no puede ver su respuesta (solo ve que ya respondió). Si la deja vacía al editar, se conserva; puede cambiarla escribiendo otra.
+  - *Solo vos, la completás vos*: notas del capitán sobre cada jugador. Los jugadores no ven ni la pregunta.
+
+  Las respuestas privadas y tus notas aparecen en la sección **“Solo para vos”** de la ficha de cada jugador. Como el equipo comparte una sola clave, el sitio no puede distinguir a un jugador viendo su propia ficha de otro viendo la ajena: por eso nadie, salvo el capitán, ve lo privado, ni siquiera lo propio.
 - **Fotos**: el navegador las recorta cuadradas y las achica antes de subirlas (quedan en unos 40 a 80 KB). Se guardan en Netlify Blobs, aparte de las fichas, y solo se ven con la clave del equipo. No van en el respaldo.
 
 ## Publicarlo en Netlify (una sola vez)

@@ -33,6 +33,14 @@ export const FORMATO_SERIE_POR_DEFECTO = [
 
 // Datos básicos que solo ve el capitán (los jugadores pueden cargarlos, no leerlos).
 export const CAMPOS_PRIVADOS = ['dni', 'socioGeba'];
+// Quién ve cada pregunta de la encuesta:
+//   equipo  → la responde el jugador y la ve todo el equipo
+//   capitan → la responde el jugador y solo la ve el capitán
+//   notas   → la completa y la ve solo el capitán (los jugadores ni la ven)
+export const VISIBILIDADES = ['equipo', 'capitan', 'notas'];
+export const visibilidad = (q) => (VISIBILIDADES.includes(q?.visibilidad) ? q.visibilidad : 'equipo');
+const vacio = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+
 // Ids que no pueden usarse como preguntas de la encuesta (ya son datos básicos).
 export const IDS_RESERVADOS = ['celular', 'dni', 'socio_geba', 'socioGeba', 'geba', 'foto', 'nacimiento'];
 
@@ -157,11 +165,12 @@ export function createHandler({ store, env }) {
       leer('torneos', coleccionVacia),
       leer('config', configPorDefecto),
     ]);
+    const cfg = { ...configPorDefecto(), ...config };
     return {
-      jugadores: Object.values(jugadores.items || {}).map((j) => paraRol(j, rol)),
+      jugadores: Object.values(jugadores.items || {}).map((j) => paraRol(j, rol, cfg)),
       partidos: Object.values(partidos.items || {}),
       torneos: Object.values(torneos.items || {}),
-      config: { ...configPorDefecto(), ...config },
+      config: configParaRol(cfg, rol),
     };
   }
 
@@ -169,7 +178,7 @@ export function createHandler({ store, env }) {
 
   const soloDigitos = (v) => String(v ?? '').replace(/\D/g, '');
 
-  function validarJugador(body, id, previo, rol) {
+  function validarJugador(body, id, previo, rol, cfg) {
     const j = limpiar(body) || {};
     const nombre = String(j.nombre || '').trim();
     if (!nombre) throw new HttpError(400, 'El nombre es obligatorio.');
@@ -187,7 +196,7 @@ export function createHandler({ store, env }) {
       socioGeba: String(j.socioGeba || '').trim().slice(0, 20),
       foto: previo?.foto || '', // la foto solo cambia por /api/fotos
       activo: j.activo !== false,
-      ficha: j.ficha && typeof j.ficha === 'object' && !Array.isArray(j.ficha) ? j.ficha : {},
+      ficha: fusionarFicha(j.ficha, previo, rol, cfg),
       creado: previo?.creado || j.creado || new Date().toISOString(),
       actualizado: new Date().toISOString(),
     };
@@ -196,12 +205,40 @@ export function createHandler({ store, env }) {
     return out;
   }
 
-  // Lo que recibe un jugador (no capitán): sin DNI ni Nº de socio, solo si están cargados.
-  function paraRol(j, rol) {
+  // Lo que recibe un jugador (no capitán): sin DNI, sin Nº de socio y sin las
+  // respuestas privadas. Solo se le dice qué datos privados ya están cargados.
+  function paraRol(j, rol, cfg) {
     if (rol === 'capitan' || !j) return j;
-    const copia = { ...j, privados: {} };
+    const copia = { ...j, ficha: { ...(j.ficha || {}) }, privados: { ficha: {} } };
     for (const k of CAMPOS_PRIVADOS) { copia.privados[k] = Boolean(j[k]); copia[k] = ''; }
+    for (const q of cfg?.encuesta || []) {
+      const vis = visibilidad(q);
+      if (vis === 'equipo') continue;
+      if (vis === 'capitan' && !vacio(j.ficha?.[q.id])) copia.privados.ficha[q.id] = true;
+      delete copia.ficha[q.id];
+    }
     return copia;
+  }
+
+  // La encuesta que recibe un jugador: sin las preguntas que son notas del capitán.
+  function configParaRol(cfg, rol) {
+    if (rol === 'capitan') return cfg;
+    return { ...cfg, encuesta: (cfg.encuesta || []).filter((q) => visibilidad(q) !== 'notas') };
+  }
+
+  // Ficha que guarda un jugador: no puede leer ni pisar lo privado.
+  function fusionarFicha(fichaBody, previo, rol, cfg) {
+    const nueva = fichaBody && typeof fichaBody === 'object' && !Array.isArray(fichaBody) ? fichaBody : {};
+    if (rol === 'capitan') return nueva;
+    const ficha = { ...(previo?.ficha || {}), ...nueva };
+    for (const q of cfg?.encuesta || []) {
+      const vis = visibilidad(q);
+      const anterior = previo?.ficha?.[q.id];
+      const restaurar = () => { if (anterior === undefined) delete ficha[q.id]; else ficha[q.id] = anterior; };
+      if (vis === 'notas') restaurar();
+      else if (vis === 'capitan' && vacio(nueva[q.id])) restaurar();
+    }
+    return ficha;
   }
 
   const ref = (r) => {
@@ -365,6 +402,7 @@ export function createHandler({ store, env }) {
               opciones: Array.isArray(q.opciones) ? q.opciones.map(String).filter(Boolean).slice(0, 40) : [],
               requerido: Boolean(q.requerido),
               enFicha: Boolean(q.enFicha),
+              visibilidad: visibilidad(q),
               ayuda: String(q.ayuda || ''),
             }));
         }
@@ -393,6 +431,7 @@ export function createHandler({ store, env }) {
       if (!ID_VALIDO.test(id)) throw new HttpError(400, 'Identificador inválido.');
       const rol = exigir(req, 'jugador');
       const clave = `fotos/${id}`;
+      const cfg = await leer('config', configPorDefecto);
 
       if (m === 'GET') {
         const r = await store.getWithMetadata(clave, { type: 'json' });
@@ -418,7 +457,7 @@ export function createHandler({ store, env }) {
           j.actualizado = new Date().toISOString();
           return { doc, valor: j };
         });
-        return json(paraRol(valor, rol));
+        return json(paraRol(valor, rol, cfg));
       }
 
       if (m === 'DELETE') {
@@ -430,7 +469,7 @@ export function createHandler({ store, env }) {
           j.actualizado = new Date().toISOString();
           return { doc, valor: j };
         });
-        return json(paraRol(valor, rol));
+        return json(paraRol(valor, rol, cfg));
       }
     }
 
@@ -458,16 +497,17 @@ export function createHandler({ store, env }) {
       if (m === 'PUT') {
         const rol = exigir(req, recurso === 'torneos' ? 'capitan' : 'jugador');
         const body = await leerCuerpo(req);
+        const cfg = recurso === 'jugadores' ? await leer('config', configPorDefecto) : null;
         const valor = await mutar(recurso, coleccionVacia, (doc) => {
           const previo = doc.items[id];
           let item;
-          if (recurso === 'jugadores') item = validarJugador(body, id, previo, rol);
+          if (recurso === 'jugadores') item = validarJugador(body, id, previo, rol, cfg);
           else if (recurso === 'partidos') item = validarPartido({ ...body, creado: previo?.creado }, id);
           else item = fusionarTorneo(body, id, previo);
           doc.items[id] = item;
           return { doc, valor: item };
         });
-        return json(recurso === 'jugadores' ? paraRol(valor, rol) : valor);
+        return json(recurso === 'jugadores' ? paraRol(valor, rol, cfg) : valor);
       }
 
       if (m === 'DELETE') {
