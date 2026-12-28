@@ -208,42 +208,162 @@ export { ganadorPorSets };
 
 // ── Ficha ──
 
+// ── Texto de las preguntas: varios renglones y listas ──
+// El primer renglón es el título de la pregunta. El resto se muestra debajo:
+// renglones que empiezan con "1." o "1)" forman una lista numerada, y los que
+// empiezan con "-", "•" o "*", una lista con viñetas.
+
+export const primeraLinea = (texto) => String(texto || '').split(/\r?\n/).find((l) => l.trim())?.trim() || '';
+const restoLineas = (texto) => {
+  const lineas = String(texto || '').split(/\r?\n/);
+  const i = lineas.findIndex((l) => l.trim());
+  return i < 0 ? '' : lineas.slice(i + 1).join('\n');
+};
+
+export function textoEnriquecido(texto) {
+  const bloques = [];
+  let lista = null;
+  for (const linea of String(texto || '').split(/\r?\n/)) {
+    const t = linea.trim();
+    const num = t.match(/^(\d+)[.)]\s+(.+)$/);
+    const vin = t.match(/^[-•*]\s+(.+)$/);
+    if (num || vin) {
+      const tipo = num ? 'ol' : 'ul';
+      if (!lista || lista.tipo !== tipo) { lista = { tipo, items: [], desde: num ? Number(num[1]) : 1 }; bloques.push(lista); }
+      lista.items.push(num ? num[2] : vin[1]);
+      continue;
+    }
+    lista = null;
+    if (t) bloques.push({ tipo: 'p', texto: t });
+  }
+  return html`${bloques.map((b) =>
+    b.tipo === 'p' ? html`<p>${b.texto}</p>`
+      : b.tipo === 'ol' ? html`<ol ${b.desde !== 1 ? raw(`start="${b.desde}"`) : ''}>${b.items.map((i) => html`<li>${i}</li>`)}</ol>`
+      : html`<ul>${b.items.map((i) => html`<li>${i}</li>`)}</ul>`
+  )}`;
+}
+
+// ── Respuestas tipo tabla ──
+// La respuesta es una lista de filas; cada fila, una lista de casillas
+// (texto libre o id de un jugador del equipo, según la pregunta).
+
+export const columnasTabla = (q) => (q.columnas?.length ? q.columnas : ['Columna 1', 'Columna 2', 'Columna 3']);
+export const filasTabla = (q) => Math.max(1, Math.min(20, parseInt(q.filas, 10) || 6));
+
+const casillasLlenas = (v) => (Array.isArray(v) ? v.flat().filter((x) => String(x ?? '').trim()) : []);
+
+function textoCasilla(q, valor) {
+  if (!valor) return '';
+  if (q.celdas === 'jugador') return nombreJugador(estado.jugadores.find((j) => j.id === valor), true) || '';
+  return String(valor);
+}
+
 export function textoRespuesta(q, v) {
+  if (q?.tipo === 'tabla') {
+    const n = casillasLlenas(v).length;
+    return n ? `${n} ${n === 1 ? 'casilla completa' : 'casillas completas'}` : '';
+  }
   if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '';
   if (Array.isArray(v)) return v.join(', ');
   if (q?.tipo === 'escala') return `${v} de 5`;
   return String(v);
 }
 
+// Respuesta lista para mostrar en la ficha (la tabla se ve como tabla).
+export function respuestaHTML(q, v) {
+  if (q?.tipo !== 'tabla') return html`${textoRespuesta(q, v)}`;
+  if (!casillasLlenas(v).length) return '';
+  const cols = columnasTabla(q);
+  const filas = (Array.isArray(v) ? v : []).filter((f) => Array.isArray(f) && f.some((x) => String(x ?? '').trim()));
+  return html`<div class="tabla-wrap"><table class="tabla-respuesta solo-lectura">
+    <thead><tr>${cols.map((c) => html`<th scope="col">${c}</th>`)}</tr></thead>
+    <tbody>${filas.map((f) => html`<tr>${cols.map((_, i) => html`<td>${textoCasilla(q, f[i])}</td>`)}</tr>`)}</tbody>
+  </table></div>`;
+}
+
+function campoTabla(q, valor, id) {
+  const cols = columnasTabla(q);
+  const n = filasTabla(q);
+  const v = Array.isArray(valor) ? valor : [];
+  const jugadores = q.celdas === 'jugador' ? jugadoresActivos() : [];
+  const casilla = (r, c) => {
+    const actual = v[r]?.[c] ?? '';
+    const nombre = `${id}-r${r}c${c}`;
+    const etiqueta = `${cols[c]}, renglón ${r + 1}`;
+    if (q.celdas === 'jugador') {
+      return html`<select name="${nombre}" aria-label="${etiqueta}"><option value=""></option>${jugadores.map(
+        (j) => html`<option value="${j.id}" ${actual === j.id ? raw('selected') : ''}>${nombreJugador(j, true)}</option>`
+      )}</select>`;
+    }
+    return html`<input type="text" name="${nombre}" value="${actual}" aria-label="${etiqueta}" autocomplete="off">`;
+  };
+  // Una columna por bloque: en la compu se ven lado a lado, como una planilla;
+  // en el celular quedan una debajo de la otra.
+  return html`<div class="tabla-columnas" style="--cols:${cols.length}">${cols.map((col, c) => html`
+    <div class="col" role="group" aria-label="${col}">
+      <div class="cab">${col}</div>
+      <div class="casillas">${Array.from({ length: n }, (_, r) => casilla(r, c))}</div>
+    </div>`)}</div>`;
+}
+
 export function campoPregunta(q, valor, { aviso = '' } = {}) {
   const id = `q-${q.id}`;
   const req = q.requerido ? html` <span class="req" aria-hidden="true">*</span>` : '';
-  const ayuda = html`${q.ayuda ? html`<span class="ayuda">${q.ayuda}</span>` : ''}${aviso}`;
+  const titulo = primeraLinea(q.etiqueta);
+  const resto = restoLineas(q.etiqueta);
+  const idDetalle = `${id}-detalle`;
+  const hayDetalle = resto.trim() || q.ayuda || aviso;
+  const detalle = hayDetalle
+    ? html`<div class="pregunta-detalle" id="${idDetalle}">${resto.trim() ? textoEnriquecido(resto) : ''}${q.ayuda ? html`<div class="ayuda">${textoEnriquecido(q.ayuda)}</div>` : ''}${aviso}</div>`
+    : '';
+  const describe = hayDetalle ? raw(`aria-describedby="${idDetalle}"`) : '';
   if (q.tipo === 'opcion' || q.tipo === 'multiple' || q.tipo === 'escala') {
     const ops = q.tipo === 'escala' ? ['1', '2', '3', '4', '5'] : q.opciones || [];
     const tipo = q.tipo === 'multiple' ? 'checkbox' : 'radio';
     const sel = (o) => (Array.isArray(valor) ? valor.includes(o) : String(valor ?? '') === o);
-    return html`<fieldset class="campo" data-pregunta="${q.id}">
-      <legend class="etiqueta">${q.etiqueta}${req}</legend>${ayuda}
+    return html`<fieldset class="campo" data-pregunta="${q.id}" ${describe}>
+      <legend class="etiqueta">${titulo}${req}</legend>${detalle}
       <div class="opciones ${q.tipo === 'escala' ? 'escala' : ''}">${ops.map(
         (o) => html`<label><input type="${tipo}" name="${id}" value="${o}" ${sel(o) ? raw('checked') : ''} ${q.requerido && tipo === 'radio' ? raw('required') : ''}>${o}</label>`
       )}</div></fieldset>`;
   }
+  if (q.tipo === 'tabla') {
+    return html`<fieldset class="campo" data-pregunta="${q.id}" ${describe}>
+      <legend class="etiqueta">${titulo}${req}</legend>${detalle}
+      ${campoTabla(q, valor, id)}</fieldset>`;
+  }
   if (q.tipo === 'parrafo') {
-    return html`<div class="campo"><label for="${id}">${q.etiqueta}${req}</label>${ayuda}
-      <textarea id="${id}" name="${id}" ${q.requerido ? raw('required') : ''}>${valor || ''}</textarea></div>`;
+    return html`<div class="campo"><label for="${id}">${titulo}${req}</label>${detalle}
+      <textarea id="${id}" name="${id}" ${describe} ${q.requerido ? raw('required') : ''}>${valor || ''}</textarea></div>`;
   }
   const tipoInput = q.tipo === 'numero' ? 'number' : q.tipo === 'fecha' ? 'date' : 'text';
-  return html`<div class="campo"><label for="${id}">${q.etiqueta}${req}</label>${ayuda}
-    <input type="${tipoInput}" id="${id}" name="${id}" value="${valor ?? ''}" ${q.tipo === 'numero' ? raw('inputmode="numeric"') : ''} ${q.requerido ? raw('required') : ''}></div>`;
+  return html`<div class="campo"><label for="${id}">${titulo}${req}</label>${detalle}
+    <input type="${tipoInput}" id="${id}" name="${id}" value="${valor ?? ''}" ${describe} ${q.tipo === 'numero' ? raw('inputmode="numeric"') : ''} ${q.requerido ? raw('required') : ''}></div>`;
 }
 
 export function leerPregunta(form, q) {
   const n = `q-${q.id}`;
   if (q.tipo === 'multiple') return [...form.querySelectorAll(`input[name="${CSS.escape(n)}"]:checked`)].map((i) => i.value);
   if (q.tipo === 'opcion' || q.tipo === 'escala') return form.querySelector(`input[name="${CSS.escape(n)}"]:checked`)?.value || '';
+  if (q.tipo === 'tabla') {
+    const cols = columnasTabla(q).length;
+    const filas = Array.from({ length: filasTabla(q) }, (_, r) =>
+      Array.from({ length: cols }, (_, c) => (form.elements[`${n}-r${r}c${c}`]?.value || '').trim())
+    );
+    while (filas.length && filas[filas.length - 1].every((x) => !x)) filas.pop(); // sin renglones vacíos al final
+    return filas;
+  }
   const v = form.elements[n]?.value ?? '';
   return q.tipo === 'numero' && v !== '' ? Number(v) : v.trim();
+}
+
+// Jugadores repetidos en una tabla (para avisar antes de guardar).
+export function repetidosEnTabla(q, v) {
+  if (q.tipo !== 'tabla' || q.celdas !== 'jugador') return [];
+  const vistos = new Set();
+  const rep = new Set();
+  for (const id of casillasLlenas(v)) { if (vistos.has(id)) rep.add(id); vistos.add(id); }
+  return [...rep].map((id) => nombreJugador(estado.jugadores.find((j) => j.id === id), true));
 }
 
 export function tarjetaJugador(j, s) {

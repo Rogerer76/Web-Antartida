@@ -667,8 +667,12 @@ export function createHandler({ store, env }) {
             .map((q) => ({
               id: q.id,
               etiqueta: String(q.etiqueta).trim(),
-              tipo: ['texto', 'parrafo', 'numero', 'fecha', 'opcion', 'multiple', 'escala'].includes(q.tipo) ? q.tipo : 'texto',
+              tipo: ['texto', 'parrafo', 'numero', 'fecha', 'opcion', 'multiple', 'escala', 'tabla'].includes(q.tipo) ? q.tipo : 'texto',
               opciones: Array.isArray(q.opciones) ? q.opciones.map(String).filter(Boolean).slice(0, 40) : [],
+              // Solo para el tipo "tabla": títulos de columna, cantidad de renglones y qué va en cada casilla.
+              columnas: Array.isArray(q.columnas) ? q.columnas.map((c) => String(c).trim().slice(0, 60)).filter(Boolean).slice(0, 8) : [],
+              filas: Math.max(1, Math.min(20, parseInt(q.filas, 10) || 6)),
+              celdas: q.celdas === 'jugador' ? 'jugador' : 'texto',
               requerido: Boolean(q.requerido),
               enFicha: Boolean(q.enFicha),
               visibilidad: visibilidad(q),

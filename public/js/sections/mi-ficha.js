@@ -2,7 +2,7 @@ import { html, raw, icono, avatar, avisar, conBoton } from '../ui.js';
 import { estado, sesion, api, jugador, jugadoresActivos, nombreJugador, definirYo, esCapitan, tieneCuenta } from '../datos.js';
 import { idCorto } from '../stats.js';
 import { IDS_RESERVADOS, visibilidad } from '../core.js';
-import { campoPregunta, leerPregunta } from '../componentes.js';
+import { campoPregunta, leerPregunta, primeraLinea, repetidosEnTabla } from '../componentes.js';
 
 // Preguntas de la encuesta (sin las que ahora son datos básicos, como "Celular").
 export const preguntasEncuesta = () => (estado.config.encuesta || []).filter((q) => !IDS_RESERVADOS.includes(q.id));
@@ -188,7 +188,9 @@ function montarFormulario(raiz, ctx, existente, { esPropia }) {
       const v = leerPregunta(form, q);
       const sinRespuesta = v === '' || (Array.isArray(v) && !v.length);
       const yaRespondida = vis === 'capitan' && !veTodo(existente) && existente?.privados?.ficha?.[q.id];
-      if (q.requerido && vis !== 'notas' && sinRespuesta && !yaRespondida) return avisar(`Falta responder: ${q.etiqueta}`, 'error');
+      if (q.requerido && vis !== 'notas' && sinRespuesta && !yaRespondida) return avisar(`Falta responder: ${primeraLinea(q.etiqueta)}`, 'error');
+      const repetidos = repetidosEnTabla(q, v);
+      if (repetidos.length) return avisar(`En “${primeraLinea(q.etiqueta)}” aparece más de una vez: ${repetidos.join(', ')}.`, 'error');
       fichaNueva[q.id] = v;
     }
     const celular = form.celular.value.trim();

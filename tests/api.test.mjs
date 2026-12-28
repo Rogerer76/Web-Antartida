@@ -193,6 +193,15 @@ await call('PUT', '/jugadores/j2', { nombre: 'Beto', ficha: { salud: 'Ninguna' }
 r = await call('GET', '/datos', null, 'capi123');
 assert.equal(r.data.jugadores.find((j) => j.id === 'j2').ficha.salud, 'Ninguna');
 
+// Pregunta tipo tabla con texto en varios renglones
+r = await call('PUT', '/config', { encuesta: [{ id: 'raq', etiqueta: 'Ordená al equipo\nTené en cuenta:\n1. Estrategia\n2. Cabeza', tipo: 'tabla', columnas: ['R1', 'R2', 'R3', ''], filas: 7, celdas: 'jugador' }] }, 'capi123');
+assert.deepEqual(r.data.encuesta[0].columnas, ['R1', 'R2', 'R3']);
+assert.equal(r.data.encuesta[0].filas, 7);
+assert.equal(r.data.encuesta[0].celdas, 'jugador');
+assert.ok(r.data.encuesta[0].etiqueta.includes('\n2. Cabeza'), 'se conservan los renglones');
+r = await call('PUT', '/jugadores/j1', { nombre: 'Ana', genero: 'F', ficha: { raq: [['j1', 'j2', ''], ['', 'j3', '']] } }, 'capi123');
+assert.deepEqual(r.data.ficha.raq, [['j1', 'j2', ''], ['', 'j3', '']]);
+
 // Sin claves configuradas
 const sinClaves = createHandler({ store, env: () => '' });
 const res = await sinClaves(new Request('https://x.test/api/datos', { headers: { 'x-clave': 'x' } }));

@@ -557,3 +557,45 @@ dialog.dialogo h3 { margin-bottom: 8px; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 #codigo { text-transform: uppercase; letter-spacing: 0.08em; }
+
+/* ── Preguntas con varios renglones y respuestas en tabla ── */
+.pregunta-detalle { font-size: var(--t-s); margin: -2px 0 10px; max-width: 70ch; }
+.pregunta-detalle p { margin: 0 0 6px; }
+.pregunta-detalle ol, .pregunta-detalle ul { margin: 2px 0 8px; padding-left: 1.4em; }
+.pregunta-detalle li { margin: 2px 0; }
+.pregunta-detalle li::marker { color: var(--pizarra); font-weight: 600; }
+.pregunta-detalle .ayuda { font-size: var(--t-xs); color: var(--pizarra); }
+.pregunta-detalle .ayuda p { margin-bottom: 4px; }
+fieldset.campo > .pregunta-detalle { margin-top: 2px; }
+
+.tabla-respuesta { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--linea); border-radius: var(--radio-m); overflow: hidden; background: var(--nieve); }
+.tabla-respuesta th { padding: 8px; text-align: left; font-size: var(--t-xs); font-weight: 600; background: var(--hielo); border-bottom: 1px solid var(--linea); white-space: nowrap; }
+.tabla-respuesta td { padding: 4px; border-top: 1px solid var(--linea); min-width: 128px; }
+.tabla-respuesta tr:first-child td { border-top: 0; }
+.tabla-respuesta th + th, .tabla-respuesta td + td { border-left: 1px solid var(--linea); }
+.tabla-respuesta .n { min-width: 0; width: 30px; text-align: center; color: var(--pizarra); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+.tabla-respuesta input, .tabla-respuesta select { min-height: 40px; padding: 6px 8px; border-color: transparent; background-color: transparent; font-size: 16px; }
+.tabla-respuesta select { padding-right: 26px; background-position: right 8px center; }
+.tabla-respuesta input:hover, .tabla-respuesta select:hover { border-color: var(--linea); }
+.tabla-respuesta input:focus, .tabla-respuesta select:focus { background-color: var(--nieve); }
+.tabla-respuesta.solo-lectura td { padding: 7px 10px; font-weight: 500; min-width: 110px; }
+.tabla-respuesta.solo-lectura { font-size: var(--t-s); }
+dd .tabla-wrap { margin-top: 6px; }
+
+.pregunta-edit textarea { min-height: 0; }
+.vista-previa { margin-top: 16px; padding: 12px 14px; border-radius: var(--radio-m); background: var(--hielo); border: 1px dashed var(--glaciar); }
+.vista-previa > .tit { font-size: var(--t-xs); font-weight: 600; color: var(--pizarra); margin: 0 0 8px; }
+.vista-previa .campo { margin-bottom: 0; }
+
+.tabla-columnas { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); border: 1px solid var(--linea); border-radius: var(--radio-m); overflow: hidden; background: var(--nieve); }
+.tabla-columnas .col + .col { border-left: 1px solid var(--linea); }
+.tabla-columnas .cab { padding: 9px 10px; font-size: var(--t-xs); font-weight: 600; background: var(--hielo); border-bottom: 1px solid var(--linea); }
+.tabla-columnas .casillas > * { display: block; width: 100%; min-height: 42px; padding: 8px 10px; border: 0; border-radius: 0; background-color: transparent; font-size: 16px; }
+.tabla-columnas .casillas > * + * { border-top: 1px solid var(--linea); }
+.tabla-columnas .casillas > select { padding-right: 28px; background-position: right 10px center; }
+.tabla-columnas .casillas > *:hover { background-color: #f8f9fc; }
+.tabla-columnas .casillas > *:focus { outline: 2px solid var(--cielo); outline-offset: -2px; background-color: var(--nieve); }
+@media (max-width: 560px) {
+  .tabla-columnas { grid-template-columns: minmax(0, 1fr); }
+  .tabla-columnas .col + .col { border-left: 0; border-top: 1px solid var(--linea); }
+}

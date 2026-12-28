@@ -1,7 +1,7 @@
 import { html, raw, icono, avatar, edad, aFecha, nombreMes, pct, formatoDni } from '../ui.js';
 import { estado, sesion, jugador, jugadoresActivos, nombreJugador, nombreRef, esCapitan, tieneCuenta } from '../datos.js';
 import { partidosNormalizados, filtrar, statsJugador, listaCompaneros, MODALIDADES } from '../stats.js';
-import { tarjetaJugador, listaPartidos, medidor, figuraGanados, forma, textoRespuesta } from '../componentes.js';
+import { tarjetaJugador, listaPartidos, medidor, figuraGanados, forma, textoRespuesta, respuestaHTML, primeraLinea } from '../componentes.js';
 import { preguntasEncuesta } from './mi-ficha.js';
 import { visibilidad } from '../core.js';
 
@@ -84,8 +84,9 @@ const ficha = {
     const esYo = sesion.yo === j.id;
     const preguntas = preguntasEncuesta();
     const respondidas = preguntas.filter((q) => visibilidad(q) === 'equipo' && textoRespuesta(q, j.ficha?.[q.id]));
-    const destacadas = respondidas.filter((q) => q.enFicha);
-    const otras = respondidas.filter((q) => !q.enFicha);
+    // Las tablas no entran en la grilla de la ficha técnica: van en "Más respuestas".
+    const destacadas = respondidas.filter((q) => q.enFicha && q.tipo !== 'tabla');
+    const otras = respondidas.filter((q) => !q.enFicha || q.tipo === 'tabla');
     // Solo para el capitán: respuestas privadas del jugador y sus propias notas.
     const privadas = esCapitan() ? preguntas.filter((q) => visibilidad(q) !== 'equipo') : [];
     // El dueño de la ficha (con su cuenta) ve sus propias respuestas privadas.
@@ -111,11 +112,11 @@ const ficha = {
       <section class="seccion">
         <div class="seccion-cab"><h2>Ficha técnica</h2></div>
         ${destacadas.length
-          ? html`<dl class="ficha-datos">${destacadas.map((q) => html`<div><dt>${q.etiqueta}</dt><dd>${textoRespuesta(q, j.ficha[q.id])}</dd></div>`)}</dl>`
+          ? html`<dl class="ficha-datos">${destacadas.map((q) => html`<div><dt>${primeraLinea(q.etiqueta)}</dt><dd>${respuestaHTML(q, j.ficha[q.id])}</dd></div>`)}</dl>`
           : html`<div class="vacio"><p>${esYo ? 'Todavía no completaste tu ficha.' : 'Todavía no completó su ficha.'}</p>${esYo ? html`<a class="btn" href="#/mi-ficha/${j.id}">Completar ficha</a>` : ''}</div>`}
         ${otras.length
           ? html`<details style="margin-top:12px"><summary>Más respuestas de la encuesta</summary>
-              <dl class="otras-respuestas">${otras.map((q) => html`<dt>${q.etiqueta}</dt><dd>${textoRespuesta(q, j.ficha[q.id])}</dd>`)}</dl></details>`
+              <dl class="otras-respuestas">${otras.map((q) => html`<dt>${primeraLinea(q.etiqueta)}</dt><dd>${respuestaHTML(q, j.ficha[q.id])}</dd>`)}</dl></details>`
           : ''}
       </section>
 
@@ -123,15 +124,15 @@ const ficha = {
         <div class="seccion-cab"><h2>Tus respuestas privadas</h2><a href="#/mi-ficha">Editar</a></div>
         <div class="panel pad bloque-privado" style="padding-bottom:14px">
           <p class="tit">${icono('candado')}Solo las ven vos y el capitán</p>
-          <dl class="otras-respuestas">${misPrivadas.map((q) => html`<dt>${q.etiqueta}</dt><dd>${textoRespuesta(q, j.ficha?.[q.id]) || html`<span class="muted">Sin responder</span>`}</dd>`)}</dl>
+          <dl class="otras-respuestas">${misPrivadas.map((q) => html`<dt>${primeraLinea(q.etiqueta)}</dt><dd>${textoRespuesta(q, j.ficha?.[q.id]) ? respuestaHTML(q, j.ficha?.[q.id]) : html`<span class="muted">Sin responder</span>`}</dd>`)}</dl>
         </div></section>` : ''}
 
       ${privadas.length ? html`<section class="seccion">
         <div class="seccion-cab"><h2>Solo para vos</h2><a href="#/mi-ficha/${j.id}">Editar</a></div>
         <div class="panel pad bloque-privado" style="padding-bottom:14px">
           <p class="tit">${icono('candado')}Respuestas privadas del jugador y tus notas. Nadie más las ve.</p>
-          <dl class="otras-respuestas">${privadas.map((q) => html`<dt>${q.etiqueta} <span class="etiqueta-vis">${visibilidad(q) === 'notas' ? 'tu nota' : 'respondió el jugador'}</span></dt>
-            <dd>${textoRespuesta(q, j.ficha?.[q.id]) || html`<span class="muted">${visibilidad(q) === 'notas' ? 'Sin completar' : 'Sin responder'}</span>`}</dd>`)}</dl>
+          <dl class="otras-respuestas">${privadas.map((q) => html`<dt>${primeraLinea(q.etiqueta)} <span class="etiqueta-vis">${visibilidad(q) === 'notas' ? 'tu nota' : 'respondió el jugador'}</span></dt>
+            <dd>${textoRespuesta(q, j.ficha?.[q.id]) ? respuestaHTML(q, j.ficha?.[q.id]) : html`<span class="muted">${visibilidad(q) === 'notas' ? 'Sin completar' : 'Sin responder'}</span>`}</dd>`)}</dl>
         </div></section>` : ''}
 
       <section class="seccion">

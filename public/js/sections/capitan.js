@@ -1,7 +1,7 @@
 import { html, raw, icono, avisar, confirmar, conBoton, descargarArchivo, hoyISO, formatoDni, fechaCorta } from '../ui.js';
 import { estado, sesion, api, torneo, nombreJugador, cargarTodo, reiniciarDemo, tieneCuenta } from '../datos.js';
 import { idCorto, generarFixture, resultadoSerie, MODALIDADES } from '../stats.js';
-import { ESTADOS_TORNEO } from '../componentes.js';
+import { ESTADOS_TORNEO, campoPregunta, primeraLinea } from '../componentes.js';
 import { FORMATO_SERIE_POR_DEFECTO, PUNTOS_POR_DEFECTO, IDS_RESERVADOS, visibilidad } from '../core.js';
 
 const QUIEN_VE = {
@@ -11,7 +11,7 @@ const QUIEN_VE = {
 };
 const QUIEN_VE_CORTO = { equipo: '', capitan: ', privada', notas: ', nota del capitán' };
 
-const TIPOS = { texto: 'Texto corto', parrafo: 'Texto largo', numero: 'Número', fecha: 'Fecha', opcion: 'Una opción', multiple: 'Varias opciones', escala: 'Escala del 1 al 5' };
+const TIPOS = { texto: 'Texto corto', parrafo: 'Texto largo', numero: 'Número', fecha: 'Fecha', opcion: 'Una opción', multiple: 'Varias opciones', escala: 'Escala del 1 al 5', tabla: 'Tabla (columnas y renglones)' };
 
 // Escribe un valor en un objeto siguiendo una ruta tipo "equipos.2.nombre".
 function asignar(obj, ruta, valor) {
@@ -61,20 +61,36 @@ const abiertas = new Set();
 
 function preguntaEditor(q, i, total) {
   const conOpciones = q.tipo === 'opcion' || q.tipo === 'multiple';
+  const esTabla = q.tipo === 'tabla';
+  const lineas = Math.min(8, Math.max(2, String(q.etiqueta || '').split('\n').length + 1));
   return html`<details class="pregunta-edit" data-i="${i}" data-id="${q.id}" ${abiertas.has(q.id) ? raw('open') : ''}>
-    <summary><span class="txt">${q.etiqueta || 'Pregunta nueva'}<small>${TIPOS[q.tipo]}${q.requerido && visibilidad(q) !== 'notas' ? ', obligatoria' : ''}${q.enFicha && visibilidad(q) === 'equipo' ? ', en la ficha técnica' : ''}${QUIEN_VE_CORTO[visibilidad(q)]}</small></span>${visibilidad(q) !== 'equipo' ? icono('candado') : ''}${icono('bajar')}</summary>
+    <summary><span class="txt">${primeraLinea(q.etiqueta) || 'Pregunta nueva'}<small>${TIPOS[q.tipo]}${q.requerido && visibilidad(q) !== 'notas' ? ', obligatoria' : ''}${q.enFicha && visibilidad(q) === 'equipo' ? ', en la ficha técnica' : ''}${QUIEN_VE_CORTO[visibilidad(q)]}</small></span>${visibilidad(q) !== 'equipo' ? icono('candado') : ''}${icono('bajar')}</summary>
+    <div class="campo"><label for="q${i}-et">Pregunta</label>
+      <textarea id="q${i}-et" data-ruta="${i}.etiqueta" rows="${lineas}" placeholder="Ej.: ¿Cuál es tu mejor golpe?">${q.etiqueta}</textarea>
+      <span class="ayuda">Podés usar varios renglones. El primero es el título; los que empiezan con 1., 2., 3. o con un guion se ven como lista.</span></div>
     <div class="fila-campos dos">
-      <div class="campo"><label for="q${i}-et">Pregunta</label><input type="text" id="q${i}-et" data-ruta="${i}.etiqueta" value="${q.etiqueta}" placeholder="Ej.: ¿Cuál es tu mejor golpe?"></div>
       <div class="campo"><label for="q${i}-tipo">Tipo de respuesta</label>
         <select id="q${i}-tipo" data-ruta="${i}.tipo" data-rerender="1">${Object.entries(TIPOS).map(([k, v]) => html`<option value="${k}" ${q.tipo === k ? raw('selected') : ''}>${v}</option>`)}</select></div>
+      <div class="campo"><label for="q${i}-vis">¿Quién ve las respuestas?</label>
+        <select id="q${i}-vis" data-ruta="${i}.visibilidad" data-rerender="1">${Object.entries(QUIEN_VE).map(([k, v]) => html`<option value="${k}" ${visibilidad(q) === k ? raw('selected') : ''}>${v}</option>`)}</select></div>
     </div>
     ${conOpciones ? html`<div class="campo"><label for="q${i}-op">Opciones (una por renglón)</label>
       <textarea id="q${i}-op" data-opciones="${i}" rows="4">${(q.opciones || []).join('\n')}</textarea></div>` : ''}
-    <div class="fila-campos dos">
-      <div class="campo"><label for="q${i}-vis">¿Quién ve las respuestas?</label>
-        <select id="q${i}-vis" data-ruta="${i}.visibilidad" data-rerender="1">${Object.entries(QUIEN_VE).map(([k, v]) => html`<option value="${k}" ${visibilidad(q) === k ? raw('selected') : ''}>${v}</option>`)}</select></div>
-      <div class="campo"><label for="q${i}-ay">Texto de ayuda (opcional)</label><input type="text" id="q${i}-ay" data-ruta="${i}.ayuda" value="${q.ayuda || ''}"></div>
-    </div>
+    ${esTabla ? html`<div class="fila-campos tres">
+      <div class="campo"><label for="q${i}-cols">Columnas (una por renglón)</label>
+        <textarea id="q${i}-cols" data-columnas="${i}" rows="4" placeholder="Raqueta 1 (R1)&#10;Raqueta 2 (R2)&#10;Raqueta 3 (R3)">${(q.columnas || []).join('\n')}</textarea></div>
+      <div class="campo"><label for="q${i}-filas">Renglones</label>
+        <input type="number" id="q${i}-filas" data-ruta="${i}.filas" min="1" max="20" value="${q.filas || 6}" inputmode="numeric"></div>
+      <div class="campo"><label for="q${i}-celdas">En cada casilla</label>
+        <select id="q${i}-celdas" data-ruta="${i}.celdas" data-rerender="1">
+          <option value="texto" ${q.celdas !== 'jugador' ? raw('selected') : ''}>Texto libre</option>
+          <option value="jugador" ${q.celdas === 'jugador' ? raw('selected') : ''}>Un jugador del equipo (de una lista)</option>
+        </select>
+        <span class="ayuda">${q.celdas === 'jugador' ? 'Cada casilla es una lista con los jugadores activos: sin errores de tipeo y sin repetir.' : 'Cada uno escribe lo que quiera en cada casilla.'}</span></div>
+    </div>` : ''}
+    <div class="campo"><label for="q${i}-ay">Texto de ayuda (opcional)</label>
+      <textarea id="q${i}-ay" data-ruta="${i}.ayuda" rows="${Math.min(6, Math.max(2, String(q.ayuda || '').split('\n').length + 1))}">${q.ayuda || ''}</textarea>
+      <span class="ayuda">Se muestra más chico, debajo de la pregunta. También acepta renglones y listas.</span></div>
     <div class="acciones" style="justify-content:space-between">
       <span class="acciones">
         ${visibilidad(q) === 'notas' ? '' : html`<label class="check"><input type="checkbox" data-ruta="${i}.requerido" ${q.requerido ? raw('checked') : ''}> Obligatoria</label>`}
@@ -86,8 +102,11 @@ function preguntaEditor(q, i, total) {
         <button type="button" class="icono-btn peligro" data-quitar="${i}" aria-label="Borrar pregunta">${icono('borrar')}</button>
       </span>
     </div>
+    <div class="vista-previa"><p class="tit">Así la ven los jugadores</p><div class="cuerpo" data-vista="${i}" inert>${vistaPrevia(q)}</div></div>
   </details>`;
 }
+
+const vistaPrevia = (q) => campoPregunta({ ...q, id: `vista-${q.id}`, etiqueta: q.etiqueta || 'Pregunta nueva' }, undefined);
 
 function tabEncuesta() {
   // Celular, DNI, socio GEBA, etc. ahora son datos básicos: se sacan de la encuesta.
@@ -96,10 +115,10 @@ function tabEncuesta() {
       <p style="margin:0 0 8px"><strong>Link para compartir con el equipo</strong></p>
       <div class="acciones"><input type="text" readonly value="${enlaceSitio('/mi-ficha')}" style="flex:1;min-width:220px" aria-label="Link de la encuesta">
         <button class="btn sec chico" type="button" data-copiar="${enlaceSitio('/mi-ficha')}">${icono('enlace')}Copiar</button></div>
-      <p class="muted chico" style="margin:8px 0 0">Cada jugador entra con la clave del equipo, elige su nombre (o se suma como nuevo) y responde. Los datos básicos se piden siempre y no hace falta agregarlos como preguntas: foto, nombre, apellido, apodo, fecha de nacimiento, celular, si juega en caballeros o damas, DNI y Nº de socio GEBA (estos dos últimos solo los ves vos).</p>
+      <p class="muted chico" style="margin:8px 0 0">Cada jugador entra con su DNI y su contraseña y completa su ficha. Los datos básicos se piden siempre y no hace falta agregarlos como preguntas: foto, nombre, apellido, apodo, fecha de nacimiento, celular, si juega en caballeros o damas, DNI y Nº de socio GEBA (estos dos últimos solo los ven vos y el propio jugador).</p>
     </div>
     <div id="editor-encuesta">${borradorEncuesta.map((q, i) => preguntaEditor(q, i, borradorEncuesta.length))}</div>
-    <p class="muted chico" style="margin-top:8px">Tocá una pregunta para editarla. Las que tienen candado solo las ves vos, en la sección “Solo para vos” de la ficha de cada jugador: las privadas las responde el jugador (después ya no puede ver su respuesta) y las notas del capitán las completás vos (los jugadores no las ven).</p>
+    <p class="muted chico" style="margin-top:8px">Tocá una pregunta para editarla. Las que tienen candado solo las ves vos, en la sección “Solo para vos” de la ficha de cada jugador: las privadas las responde el jugador (las ven vos y él) y las notas del capitán las completás vos (los jugadores no las ven).</p>
     <div class="acciones seccion">
       <button class="btn sec" type="button" data-accion="agregar-pregunta">${icono('mas_signo')}Agregar pregunta</button>
     </div>
@@ -112,13 +131,19 @@ function tabEncuesta() {
 
 function montarEncuesta(raiz, ctx) {
   const cont = raiz.querySelector('#editor-encuesta');
+  const refrescarVista = (el) => {
+    const d = el.closest('details[data-i]');
+    const v = d?.querySelector('[data-vista]');
+    if (v) v.innerHTML = String(vistaPrevia(borradorEncuesta[Number(d.dataset.i)]));
+  };
   const repintar = () => { cont.innerHTML = String(html`${borradorEncuesta.map((q, i) => preguntaEditor(q, i, borradorEncuesta.length))}`); };
   enlazar(cont, borradorEncuesta, (el, esChange) => {
     if (esChange && el.dataset.rerender) return repintar();
     if (el.dataset.ruta.endsWith('.etiqueta')) {
       const txt = el.closest('details')?.querySelector('summary .txt');
-      if (txt?.firstChild) txt.firstChild.textContent = el.value || 'Pregunta nueva';
+      if (txt?.firstChild) txt.firstChild.textContent = primeraLinea(el.value) || 'Pregunta nueva';
     }
+    refrescarVista(el);
   });
   cont.addEventListener('toggle', (e) => {
     const d = e.target.closest('details[data-id]');
@@ -127,6 +152,9 @@ function montarEncuesta(raiz, ctx) {
   cont.addEventListener('input', (e) => {
     const ta = e.target.closest('[data-opciones]');
     if (ta) borradorEncuesta[ta.dataset.opciones].opciones = ta.value.split('\n').map((s) => s.trim()).filter(Boolean);
+    const tc = e.target.closest('[data-columnas]');
+    if (tc) borradorEncuesta[tc.dataset.columnas].columnas = tc.value.split('\n').map((s) => s.trim()).filter(Boolean);
+    if (ta || tc) refrescarVista(e.target);
   });
   cont.addEventListener('click', (e) => {
     const mover = e.target.closest('[data-mover]');
@@ -143,7 +171,7 @@ function montarEncuesta(raiz, ctx) {
   });
   raiz.querySelector('[data-accion=agregar-pregunta]').addEventListener('click', () => {
     const id = 'q' + idCorto();
-    borradorEncuesta.push({ id, etiqueta: '', tipo: 'texto', opciones: [], requerido: false, enFicha: false, visibilidad: 'equipo', ayuda: '' });
+    borradorEncuesta.push({ id, etiqueta: '', tipo: 'texto', opciones: [], columnas: [], filas: 6, celdas: 'texto', requerido: false, enFicha: false, visibilidad: 'equipo', ayuda: '' });
     abiertas.add(id);
     repintar();
     cont.querySelector('.pregunta-edit:last-child input')?.focus();
@@ -153,7 +181,9 @@ function montarEncuesta(raiz, ctx) {
     const vacias = borradorEncuesta.filter((q) => !q.etiqueta.trim());
     if (vacias.length) return avisar('Hay preguntas sin texto. Completalas o borralas.', 'error');
     const sinOpciones = borradorEncuesta.find((q) => (q.tipo === 'opcion' || q.tipo === 'multiple') && !(q.opciones || []).length);
-    if (sinOpciones) return avisar(`“${sinOpciones.etiqueta}” necesita al menos una opción.`, 'error');
+    if (sinOpciones) return avisar(`“${primeraLinea(sinOpciones.etiqueta)}” necesita al menos una opción.`, 'error');
+    const sinColumnas = borradorEncuesta.find((q) => q.tipo === 'tabla' && !(q.columnas || []).length);
+    if (sinColumnas) return avisar(`“${primeraLinea(sinColumnas.etiqueta)}” necesita al menos una columna.`, 'error');
     try {
       await conBoton(e.currentTarget, () => api.guardarConfig({ encuesta: borradorEncuesta }));
       borradorEncuesta = null;
