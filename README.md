@@ -6,7 +6,7 @@ Sitio para el equipo: fichas de jugadores (encuesta editable), partidos amistoso
 
 | Sección | Para qué sirve |
 |---|---|
-| **Inicio** | Último resultado del torneo, próxima fecha, tabla, cumpleaños del mes y últimos partidos. |
+| **Inicio** | Cuenta regresiva al próximo torneo, botón para escribirle al capitán por WhatsApp, último resultado del torneo, próxima fecha, tabla, cumpleaños del mes y últimos partidos. |
 | **Partidos** | Cada jugador carga sus amistosos (pareja, rivales, sets, W.O.). Filtros por jugador, año, modalidad y tipo. |
 | **Torneos** | Tabla de posiciones, fixture por fecha y la carga de cada serie (los 5 partidos: C1, C2, M1, M2 y Damas). Sirve también para torneos de años anteriores. |
 | **Plantel** | Tarjetas de cada jugador. La ficha muestra sus respuestas de la encuesta y sus números: ganados y perdidos, racha, con qué compañero gana más, rendimiento por modalidad y rivales frecuentes. |
@@ -36,6 +36,13 @@ Con cuenta propia, cada jugador edita solo su ficha (el capitán, todas) y los p
 - **`CLAVE_EQUIPO`** (opcional): la clave compartida de antes. Mientras esté activa, quien la tenga entra sin cuenta propia y no ve datos privados de nadie. Sirve para la transición: cuando todos hayan activado su cuenta, apagala desde **Capitán → Accesos** (no hace falta tocar Netlify). Si borrás la variable, deja de existir.
 
 Usá claves largas (una frase corta funciona bien). Si cambiás `CLAVE_CAPITAN` en Netlify y volvés a publicar, las sesiones abiertas con la llave anterior se cierran; las cuentas de los jugadores no se tocan.
+
+## Cuenta regresiva y WhatsApp del capitán
+
+En **Capitán → Ajustes y links**:
+
+- **Cuenta regresiva del Inicio**: nombre y fecha de inicio del próximo torneo. Viene cargada con el Torneo interno 2027 (sábado 7 de agosto). Muestra semanas y días; en las últimas dos semanas, días. Con la fecha vacía se oculta.
+- **Botón “Escribile al capitán”**: tu número de WhatsApp con código de país y de área (por ejemplo +54 11 5578-1151; el sitio le agrega el 9 de los celulares argentinos). Abre WhatsApp con un saludo ya escrito y el nombre de quien escribe. El número se guarda en la base del sitio, no en el código: no queda a la vista en GitHub, y solo lo ve quien entra al sitio (no aparece en la tabla pública).
 
 ## Datos personales y fotos
 

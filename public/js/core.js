@@ -33,6 +33,18 @@ export const FORMATO_SERIE_POR_DEFECTO = [
 
 // Datos básicos que solo ve el capitán (los jugadores pueden cargarlos, no leerlos).
 export const CAMPOS_PRIVADOS = ['dni', 'socioGeba'];
+// Número para wa.me: solo dígitos, con código de país. Para celulares de
+// Argentina WhatsApp usa 54 9 + código de área + número (sin 0 ni 15).
+export function numeroWhatsapp(texto) {
+  let d = String(texto || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0')) d = '54' + d.slice(1);
+  if (d.length === 10) d = '54' + d;
+  if (d.startsWith('54') && !d.startsWith('549')) d = '549' + d.slice(2);
+  return d.length >= 11 && d.length <= 15 ? d : '';
+}
+
 // Quién ve cada pregunta de la encuesta:
 //   equipo  → la responde el jugador y la ve todo el equipo
 //   capitan → la responde el jugador y solo la ve el capitán
@@ -49,6 +61,10 @@ export const PUNTOS_POR_DEFECTO = { partidoGanado: 1, serieGanada: 0, serieEmpat
 export function configPorDefecto() {
   return {
     equipo: { nombre: 'Antártida', lema: 'Equipo de dobles' },
+    // Cuenta regresiva del Inicio (se cambia en Capitán → Ajustes y links).
+    proximoTorneo: { nombre: 'Torneo interno 2027', inicio: '2027-08-07' },
+    // Botón "Escribile al capitán": el número se carga desde el sitio, no va en el código.
+    contacto: { whatsapp: '', nombre: '' },
     encuesta: structuredClone(ENCUESTA_POR_DEFECTO),
     version: VERSION_DATOS,
   };
@@ -662,6 +678,18 @@ export function createHandler({ store, env }) {
       const body = limpiar(await leerCuerpo(req)) || {};
       const valor = await mutar('config', configPorDefecto, (doc) => {
         if (body.equipo) doc.equipo = { nombre: String(body.equipo.nombre || doc.equipo?.nombre || 'Antártida'), lema: String(body.equipo.lema || '') };
+        if (body.proximoTorneo) {
+          const inicio = String(body.proximoTorneo.inicio || '');
+          doc.proximoTorneo = {
+            nombre: String(body.proximoTorneo.nombre || '').trim().slice(0, 80),
+            inicio: /^\d{4}-\d{2}-\d{2}$/.test(inicio) ? inicio : '',
+          };
+        }
+        if (body.contacto) {
+          const numero = numeroWhatsapp(body.contacto.whatsapp);
+          if (String(body.contacto.whatsapp || '').trim() && !numero) throw new HttpError(400, 'Ese número no parece válido. Escribilo con código de país y de área, por ejemplo +54 11 5578-1151.');
+          doc.contacto = { whatsapp: numero, nombre: String(body.contacto.nombre || '').trim().slice(0, 40) };
+        }
         if (body.acceso && typeof body.acceso.claveEquipo === 'boolean') doc.acceso = { ...(doc.acceso || {}), claveEquipo: body.acceso.claveEquipo };
         if (Array.isArray(body.encuesta)) {
           doc.encuesta = body.encuesta

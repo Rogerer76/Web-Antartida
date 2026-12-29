@@ -1,5 +1,5 @@
-import { html, icono, avatar, aFecha, nombreMes, fechaLarga, edad } from '../ui.js';
-import { estado, sesion, jugador, torneoActual, nombreJugador } from '../datos.js';
+import { html, icono, avatar, aFecha, nombreMes, fechaLarga, edad, hoyISO } from '../ui.js';
+import { estado, sesion, jugador, torneoActual, nombreJugador, tieneCuenta } from '../datos.js';
 import { partidosNormalizados, resultadoSerie } from '../stats.js';
 import { marcadorSerie, tablaHTML, listaPartidos, equipoPropio, nombreEquipo } from '../componentes.js';
 
@@ -21,11 +21,49 @@ function cumpleanos() {
   return { mes, delMes, total: conFecha.length };
 }
 
+// Cuenta regresiva al próximo torneo (fecha en Capitán → Ajustes y links).
+function cuentaRegresiva() {
+  const p = estado.config.proximoTorneo;
+  if (!p?.inicio) return '';
+  const dias = Math.round((aFecha(p.inicio) - aFecha(hoyISO())) / 86_400_000);
+  if (dias < 0) return '';
+  const nombre = !p.nombre ? 'el torneo' : /^(el|la|los|las)\s/i.test(p.nombre) ? p.nombre : `el ${p.nombre}`;
+  const cuando = `Arranca el ${fechaLarga(p.inicio)}.`;
+  let num, unidad, resto = '', faltan = 'Faltan';
+  if (dias === 0) return html`<div class="cuenta-regresiva"><span class="faltan">Hoy arranca</span><span class="linea"><span class="unidad">${nombre}</span></span><span class="para">¡Mucha suerte a todos!</span></div>`;
+  if (dias >= 14) {
+    num = Math.floor(dias / 7);
+    unidad = 'semanas';
+    const d = dias % 7;
+    if (d) resto = ` y ${d} ${d === 1 ? 'día' : 'días'}`;
+  } else {
+    num = dias;
+    unidad = dias === 1 ? 'día' : 'días';
+    if (dias === 1) faltan = 'Falta';
+  }
+  return html`<div class="cuenta-regresiva" role="note" aria-label="${faltan} ${num} ${unidad}${resto} para ${nombre}. ${cuando}">
+    <span class="faltan" aria-hidden="true">${faltan}</span>
+    <span class="linea" aria-hidden="true"><span class="num">${num}</span><span class="unidad">${unidad}<small>${resto}</small></span></span>
+    <span class="para" aria-hidden="true">para ${nombre}. ${cuando}</span>
+  </div>`;
+}
+
+// Link de WhatsApp al capitán, con un saludo ya escrito.
+function botonWhatsapp() {
+  const c = estado.config.contacto;
+  if (!c?.whatsapp) return '';
+  const yo = tieneCuenta() || sesion.yo ? jugador(sesion.yo) : null;
+  const saludo = yo ? `¡Hola! Soy ${yo.apodo || yo.nombre}. Te escribo desde la página del equipo.` : '¡Hola! Te escribo desde la página del equipo.';
+  const href = `https://wa.me/${c.whatsapp}?text=${encodeURIComponent(saludo)}`;
+  return html`<a class="btn sec" href="${href}" target="_blank" rel="noopener">${icono('chat')}Escribile ${c.nombre ? `a ${c.nombre}` : 'al capitán'}</a>`;
+}
+
 export default {
   ruta: '/',
   titulo: () => estado.config.equipo?.nombre || 'Antártida',
   subtitulo: () => estado.config.equipo?.lema || '',
   bandaGrande: true,
+  bandaExtra: () => cuentaRegresiva(),
   nav: { etiqueta: 'Inicio', icono: 'inicio', orden: 10, movil: true },
 
   render() {
@@ -65,6 +103,7 @@ export default {
         ${fichaIncompleta
           ? html`<a class="btn sec" href="#/mi-ficha">${icono('ficha')}${yo ? 'Completar mi ficha' : 'Hacer mi ficha'}</a>`
           : html`<a class="btn sec" href="#/jugador/${yo.id}">${icono('ficha')}Mis números</a>`}
+        ${botonWhatsapp()}
       </section>
 
       <div class="columnas dos-uno seccion">

@@ -42,7 +42,7 @@ export const estado = {
 };
 
 // ── modo demo ──
-const PREFIJO_DEMO = 'antartida-demo3:'; // cambia si los datos de ejemplo cambian de forma
+const PREFIJO_DEMO = 'antartida-demo4:'; // cambia si los datos de ejemplo cambian de forma
 let manejadorDemo = null;
 const CLAVES_DEMO = { CLAVE_EQUIPO: 'equipo', CLAVE_CAPITAN: 'capitan' };
 

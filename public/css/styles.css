@@ -615,3 +615,28 @@ dd .tabla-wrap { margin-top: 6px; }
 .equipo-fila input[type=text] { border-color: transparent; background: transparent; font-weight: 500; }
 .equipo-fila input[type=text]:hover { border-color: var(--linea); }
 .equipo-fila input[type=text]:focus { background: var(--nieve); }
+
+/* ── Banda del Inicio: títulos + cuenta regresiva ── */
+.banda-titulos { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.banda.grande .banda-int { flex-direction: row; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 32px; }
+.banda.grande .banda-titulos { flex: 1 1 320px; }
+.banda.grande h1, .banda.grande .sub { max-width: none; }
+.cuenta-regresiva {
+  display: flex; flex-direction: column; gap: 2px; padding: 14px 20px 14px 18px;
+  background: rgba(20, 24, 44, 0.62); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: var(--radio-l);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); max-width: 360px;
+}
+.cuenta-regresiva .faltan { font-size: var(--t-s); color: #c9cde2; }
+.cuenta-regresiva .linea { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.cuenta-regresiva .num { font-size: 3.6rem; line-height: 0.9; font-weight: 700; font-stretch: 75%; font-variant-numeric: tabular-nums; color: #fff; }
+.cuenta-regresiva .unidad { font-size: 1.35rem; font-weight: 600; font-stretch: 110%; color: #fff; }
+.cuenta-regresiva .unidad small { font-size: var(--t-s); font-weight: 500; font-stretch: 100%; color: #c9cde2; }
+.cuenta-regresiva .para { font-size: var(--t-xs); color: #c9cde2; margin-top: 4px; }
+@media (max-width: 640px) {
+  .cuenta-regresiva { max-width: none; width: 100%; padding: 12px 16px; }
+  .cuenta-regresiva .num { font-size: 3rem; }
+}
+
+/* En el celular las facetas ocupan solo la franja de arriba: si la banda crece
+   (como en el Inicio con la cuenta regresiva), el título sigue sobre fondo oscuro. */
+@media (max-width: 640px) { .banda > svg.facetas { height: 120px; } }

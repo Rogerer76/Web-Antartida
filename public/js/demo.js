@@ -174,6 +174,7 @@ export function datosDemo() {
   ];
 
   cfg.equipo = { nombre: 'Antártida', lema: 'Equipo de dobles' };
+  cfg.contacto = { whatsapp: '5491100000000', nombre: '' }; // número de ejemplo, no existe
   // Cuentas de ejemplo: Federico ya entra con DNI 12345678 y contraseña "antartida";
   // Martín tiene pendiente el código DEMO-2027 para activar la suya.
   const cuentas = {

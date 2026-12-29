@@ -301,6 +301,29 @@ function tabEquipo() {
       </div>
       <button class="btn" type="submit">Guardar</button>
     </form>
+    <form class="panel pad seccion" id="form-proximo">
+      <h3 style="margin-bottom:6px">Cuenta regresiva del Inicio</h3>
+      <p class="muted chico">Muestra cuántas semanas faltan para el próximo torneo. Dejá la fecha vacía para ocultarla.</p>
+      <div class="fila-campos dos">
+        <div class="campo"><label for="pt-nombre">Torneo</label><input type="text" id="pt-nombre" name="nombre" value="${estado.config.proximoTorneo?.nombre || ''}" placeholder="Torneo interno 2027"></div>
+        <div class="campo"><label for="pt-inicio">Fecha de inicio</label><input type="date" id="pt-inicio" name="inicio" value="${estado.config.proximoTorneo?.inicio || ''}"></div>
+      </div>
+      <button class="btn" type="submit">Guardar</button>
+    </form>
+    <form class="panel pad seccion" id="form-contacto">
+      <h3 style="margin-bottom:6px">Botón “Escribile al capitán”</h3>
+      <p class="muted chico">Aparece en el Inicio y abre WhatsApp con un saludo ya escrito. El número solo lo ve quien entra al sitio.</p>
+      <div class="fila-campos dos">
+        <div class="campo"><label for="ct-wa">Número de WhatsApp</label><input type="tel" id="ct-wa" name="whatsapp" value="${estado.config.contacto?.whatsapp ? '+' + estado.config.contacto.whatsapp : ''}" placeholder="+54 11 5578-1151" autocomplete="off">
+          <span class="ayuda">Con código de país y de área, sin 0 ni 15. Dejalo vacío para ocultar el botón.</span></div>
+        <div class="campo"><label for="ct-nombre">Nombre en el botón (opcional)</label><input type="text" id="ct-nombre" name="nombre" value="${estado.config.contacto?.nombre || ''}" placeholder="Ej.: Fabri">
+          <span class="ayuda">Si lo dejás vacío, dice “Escribile al capitán”.</span></div>
+      </div>
+      <div class="acciones">
+        <button class="btn" type="submit">Guardar</button>
+        ${estado.config.contacto?.whatsapp ? html`<a class="btn sec" href="https://wa.me/${estado.config.contacto.whatsapp}" target="_blank" rel="noopener">${icono('chat')}Probar el link</a>` : ''}
+      </div>
+    </form>
     <div class="panel pad seccion">
       <p style="margin:0 0 8px"><strong>Tabla pública del torneo</strong></p>
       <p class="muted chico">Se puede ver sin clave. Sirve para compartir con los otros equipos.</p>
@@ -310,6 +333,25 @@ function tabEquipo() {
 }
 
 function montarEquipo(raiz, ctx) {
+  const fp = raiz.querySelector('#form-proximo');
+  fp.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await conBoton(fp.querySelector('button'), () => api.guardarConfig({ proximoTorneo: { nombre: fp.nombre.value.trim(), inicio: fp.inicio.value } }));
+      avisar(fp.inicio.value ? 'Cuenta regresiva guardada.' : 'Cuenta regresiva oculta.');
+      ctx.refrescar();
+    } catch (ex) { avisar(ex.message, 'error'); }
+  });
+  const fc = raiz.querySelector('#form-contacto');
+  fc.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await conBoton(fc.querySelector('button'), () => api.guardarConfig({ contacto: { whatsapp: fc.whatsapp.value, nombre: fc.nombre.value.trim() } }));
+      const n = estado.config.contacto?.whatsapp;
+      avisar(n ? `Guardado como +${n}. Probá el link para confirmar.` : 'Botón de WhatsApp oculto.');
+      ctx.refrescar();
+    } catch (ex) { avisar(ex.message, 'error'); }
+  });
   const form = raiz.querySelector('#form-equipo');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

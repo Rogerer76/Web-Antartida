@@ -230,6 +230,20 @@ assert.equal((await call('GET', '/datos', null, 'capi123')).data.equipos.length,
 r = await call('POST', '/importar', { ...resp, equipos: [{ id: 'e9', nombre: 'Punto de Quiebre' }] }, 'capi123');
 assert.deepEqual((await call('GET', '/datos', null, 'capi123')).data.equipos.map((e) => e.nombre), ['Punto de Quiebre']);
 
+// Cuenta regresiva y WhatsApp del capitán
+r = await call('GET', '/datos', null, 'raqueta');
+assert.equal(r.data.config.proximoTorneo.inicio, '2027-08-07', 'la fecha por defecto llega aunque no se haya guardado');
+r = await call('PUT', '/config', { contacto: { whatsapp: '+54.11.5578.1151', nombre: 'Fabri' } }, 'raqueta');
+assert.equal(r.status, 403);
+r = await call('PUT', '/config', { contacto: { whatsapp: '+54.11.5578.1151', nombre: 'Fabri' }, proximoTorneo: { nombre: 'Torneo interno 2027', inicio: '2027-08-07' } }, 'capi123');
+assert.equal(r.data.contacto.whatsapp, '5491155781151');
+r = await call('PUT', '/config', { contacto: { whatsapp: '123' } }, 'capi123');
+assert.equal(r.status, 400);
+r = await call('GET', '/datos', null, 'raqueta');
+assert.equal(r.data.config.contacto.whatsapp, '5491155781151', 'los jugadores reciben el número para el botón');
+r = await call('GET', '/publico');
+assert.equal(JSON.stringify(r.data).includes('5491155781151'), false, 'la tabla pública no muestra el número');
+
 // Sin claves configuradas
 const sinClaves = createHandler({ store, env: () => '' });
 const res = await sinClaves(new Request('https://x.test/api/datos', { headers: { 'x-clave': 'x' } }));

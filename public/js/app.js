@@ -176,9 +176,12 @@ function shell({ seccion, ctx, cuerpo }) {
         : ''}
       <header class="banda ${seccion.bandaGrande ? 'grande' : ''}">${facetas()}
         <div class="banda-int">
-          ${volver ? html`<a class="volver" href="${volver.href}">${icono('volver')}${volver.texto}</a>` : ''}
-          <h1 tabindex="-1">${titulo}</h1>
-          ${sub ? html`<p class="sub">${sub}</p>` : ''}
+          <div class="banda-titulos">
+            ${volver ? html`<a class="volver" href="${volver.href}">${icono('volver')}${volver.texto}</a>` : ''}
+            <h1 tabindex="-1">${titulo}</h1>
+            ${sub ? html`<p class="sub">${sub}</p>` : ''}
+          </div>
+          ${seccion.bandaExtra ? seccion.bandaExtra(ctx) : ''}
         </div>
       </header>
       <main class="contenido" id="contenido">${cuerpo}</main>
