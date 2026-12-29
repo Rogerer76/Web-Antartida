@@ -324,7 +324,7 @@ function campoRanking(q, valor, id) {
   const tipo = tipoRanking(q);
   if (listaVacia(tipo)) return avisoListaVacia(tipo);
   const v = Array.isArray(valor) ? valor : [];
-  return html`<ol class="ranking-campo">${Array.from({ length: posicionesRanking(q) }, (_, i) => html`
+  return html`<ol class="ranking-campo" data-sin-repetir>${Array.from({ length: posicionesRanking(q) }, (_, i) => html`
     <li><span class="pos" aria-hidden="true">${i + 1}º</span>${selectLista(tipo, `${id}-p${i}`, v[i] || '', `Puesto ${i + 1}`)}</li>`)}</ol>`;
 }
 
@@ -342,7 +342,8 @@ function campoTabla(q, valor, id) {
   };
   // Una columna por bloque: en la compu se ven lado a lado, como una planilla;
   // en el celular quedan una debajo de la otra.
-  return html`<div class="tabla-columnas" style="--cols:${cols.length}">${cols.map((col, c) => html`
+  const sinRepetir = q.celdas === 'jugador' || q.celdas === 'equipo';
+  return html`<div class="tabla-columnas" style="--cols:${cols.length}" ${sinRepetir ? raw('data-sin-repetir') : ''}>${cols.map((col, c) => html`
     <div class="col" role="group" aria-label="${col}">
       <div class="cab">${col}</div>
       <div class="casillas">${Array.from({ length: n }, (_, r) => casilla(r, c))}</div>
@@ -403,6 +404,30 @@ export function leerPregunta(form, q) {
   }
   const v = form.elements[n]?.value ?? '';
   return q.tipo === 'numero' && v !== '' ? Number(v) : v.trim();
+}
+
+// En un ranking o en una tabla con listas, lo que ya se eligió en una casilla
+// deja de ofrecerse en las demás. Si se cambia o se borra, vuelve a aparecer.
+export function activarListasSinRepetir(raiz) {
+  raiz.querySelectorAll('[data-sin-repetir]').forEach((grupo) => {
+    const selects = [...grupo.querySelectorAll('select')];
+    const todas = new Map();
+    for (const s of selects) for (const o of s.options) if (o.value && !todas.has(o.value)) todas.set(o.value, o.textContent);
+    const actualizar = () => {
+      const elegidos = selects.map((s) => s.value);
+      selects.forEach((s, i) => {
+        const propio = s.value;
+        const usados = new Set(elegidos.filter((v, j) => v && j !== i));
+        const opciones = [new Option('', '')];
+        // La opción propia se conserva siempre (si ya venía repetida, avisa al guardar).
+        for (const [v, t] of todas) if (!usados.has(v) || v === propio) opciones.push(new Option(t, v, false, v === propio));
+        s.replaceChildren(...opciones);
+        s.value = propio;
+      });
+    };
+    grupo.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') actualizar(); });
+    actualizar();
+  });
 }
 
 // Jugadores o equipos repetidos en una tabla o un ranking (para avisar antes de guardar).
