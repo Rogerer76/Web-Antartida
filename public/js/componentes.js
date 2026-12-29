@@ -1,6 +1,6 @@
 // Piezas de interfaz reutilizadas por varias secciones.
 import { html, raw, icono, avatar, diaMes, fechaLarga, pct, esc } from './ui.js';
-import { estado, jugadoresActivos, nombreRef, nombresLado, nombreJugador } from './datos.js';
+import { estado, jugadoresActivos, nombreRef, nombresLado, nombreJugador, equiposCategoria } from './datos.js';
 import { MODALIDADES, textoSets, resultadoSerie, tablaPosiciones, ganadorPorSets } from './stats.js';
 
 // ── Partidos ──
@@ -250,15 +250,43 @@ export function textoEnriquecido(texto) {
 export const columnasTabla = (q) => (q.columnas?.length ? q.columnas : ['Columna 1', 'Columna 2', 'Columna 3']);
 export const filasTabla = (q) => Math.max(1, Math.min(20, parseInt(q.filas, 10) || 6));
 
+// Opciones de una lista desplegable: jugadores activos o equipos de la categoría.
+function opcionesLista(tipo) {
+  if (tipo === 'equipo') return equiposCategoria().map((e) => ({ id: e.id, nombre: e.nombre }));
+  return jugadoresActivos().map((j) => ({ id: j.id, nombre: nombreJugador(j, true) }));
+}
+function nombreDeLista(tipo, id) {
+  if (!id) return '';
+  if (tipo === 'equipo') return estado.equipos.find((e) => e.id === id)?.nombre || 'Equipo borrado';
+  return nombreJugador(estado.jugadores.find((j) => j.id === id), true) || '';
+}
+function selectLista(tipo, nombre, actual, etiqueta) {
+  const ops = opcionesLista(tipo);
+  // Si la respuesta guardada apunta a algo que ya no está en la lista, se conserva igual.
+  const falta = actual && !ops.some((o) => o.id === actual) ? [{ id: actual, nombre: nombreDeLista(tipo, actual) }] : [];
+  return html`<select name="${nombre}" aria-label="${etiqueta}"><option value=""></option>${[...ops, ...falta].map(
+    (o) => html`<option value="${o.id}" ${actual === o.id ? raw('selected') : ''}>${o.nombre}</option>`
+  )}</select>`;
+}
+const listaVacia = (tipo) => (tipo === 'equipo' ? !estado.equipos.length : !jugadoresActivos().length);
+
 const casillasLlenas = (v) => (Array.isArray(v) ? v.flat().filter((x) => String(x ?? '').trim()) : []);
 
 function textoCasilla(q, valor) {
   if (!valor) return '';
-  if (q.celdas === 'jugador') return nombreJugador(estado.jugadores.find((j) => j.id === valor), true) || '';
+  if (q.celdas === 'jugador' || q.celdas === 'equipo') return nombreDeLista(q.celdas, valor);
   return String(valor);
 }
 
+// ── Respuestas tipo ranking: posiciones 1º, 2º, 3º… con una lista en cada una ──
+const tipoRanking = (q) => (q.fuente === 'jugadores' ? 'jugador' : 'equipo');
+export const posicionesRanking = (q) => q.posiciones || Math.max(1, opcionesLista(tipoRanking(q)).length);
+
 export function textoRespuesta(q, v) {
+  if (q?.tipo === 'ranking') {
+    const n = (Array.isArray(v) ? v : []).filter(Boolean).length;
+    return n ? `${n} ${n === 1 ? 'posición' : 'posiciones'}` : '';
+  }
   if (q?.tipo === 'tabla') {
     const n = casillasLlenas(v).length;
     return n ? `${n} ${n === 1 ? 'casilla completa' : 'casillas completas'}` : '';
@@ -271,6 +299,11 @@ export function textoRespuesta(q, v) {
 
 // Respuesta lista para mostrar en la ficha (la tabla se ve como tabla).
 export function respuestaHTML(q, v) {
+  if (q?.tipo === 'ranking') {
+    const lista = Array.isArray(v) ? v : [];
+    if (!lista.some(Boolean)) return '';
+    return html`<ol class="ranking-respuesta">${lista.map((id) => html`<li>${id ? nombreDeLista(tipoRanking(q), id) : html`<span class="muted">—</span>`}</li>`)}</ol>`;
+  }
   if (q?.tipo !== 'tabla') return html`${textoRespuesta(q, v)}`;
   if (!casillasLlenas(v).length) return '';
   const cols = columnasTabla(q);
@@ -281,20 +314,30 @@ export function respuestaHTML(q, v) {
   </table></div>`;
 }
 
+function avisoListaVacia(tipo) {
+  return html`<p class="vacio" style="padding:14px;margin:0">${tipo === 'equipo'
+    ? 'Todavía no hay equipos cargados. El capitán los suma en Capitán → Equipos.'
+    : 'Todavía no hay jugadores en el plantel.'}</p>`;
+}
+
+function campoRanking(q, valor, id) {
+  const tipo = tipoRanking(q);
+  if (listaVacia(tipo)) return avisoListaVacia(tipo);
+  const v = Array.isArray(valor) ? valor : [];
+  return html`<ol class="ranking-campo">${Array.from({ length: posicionesRanking(q) }, (_, i) => html`
+    <li><span class="pos" aria-hidden="true">${i + 1}º</span>${selectLista(tipo, `${id}-p${i}`, v[i] || '', `Puesto ${i + 1}`)}</li>`)}</ol>`;
+}
+
 function campoTabla(q, valor, id) {
+  if ((q.celdas === 'jugador' || q.celdas === 'equipo') && listaVacia(q.celdas)) return avisoListaVacia(q.celdas);
   const cols = columnasTabla(q);
   const n = filasTabla(q);
   const v = Array.isArray(valor) ? valor : [];
-  const jugadores = q.celdas === 'jugador' ? jugadoresActivos() : [];
   const casilla = (r, c) => {
     const actual = v[r]?.[c] ?? '';
     const nombre = `${id}-r${r}c${c}`;
     const etiqueta = `${cols[c]}, renglón ${r + 1}`;
-    if (q.celdas === 'jugador') {
-      return html`<select name="${nombre}" aria-label="${etiqueta}"><option value=""></option>${jugadores.map(
-        (j) => html`<option value="${j.id}" ${actual === j.id ? raw('selected') : ''}>${nombreJugador(j, true)}</option>`
-      )}</select>`;
-    }
+    if (q.celdas === 'jugador' || q.celdas === 'equipo') return selectLista(q.celdas, nombre, actual, etiqueta);
     return html`<input type="text" name="${nombre}" value="${actual}" aria-label="${etiqueta}" autocomplete="off">`;
   };
   // Una columna por bloque: en la compu se ven lado a lado, como una planilla;
@@ -327,10 +370,10 @@ export function campoPregunta(q, valor, { aviso = '' } = {}) {
         (o) => html`<label><input type="${tipo}" name="${id}" value="${o}" ${sel(o) ? raw('checked') : ''} ${q.requerido && tipo === 'radio' ? raw('required') : ''}>${o}</label>`
       )}</div></fieldset>`;
   }
-  if (q.tipo === 'tabla') {
+  if (q.tipo === 'tabla' || q.tipo === 'ranking') {
     return html`<fieldset class="campo" data-pregunta="${q.id}" ${describe}>
       <legend class="etiqueta">${titulo}${req}</legend>${detalle}
-      ${campoTabla(q, valor, id)}</fieldset>`;
+      ${q.tipo === 'tabla' ? campoTabla(q, valor, id) : campoRanking(q, valor, id)}</fieldset>`;
   }
   if (q.tipo === 'parrafo') {
     return html`<div class="campo"><label for="${id}">${titulo}${req}</label>${detalle}
@@ -345,6 +388,11 @@ export function leerPregunta(form, q) {
   const n = `q-${q.id}`;
   if (q.tipo === 'multiple') return [...form.querySelectorAll(`input[name="${CSS.escape(n)}"]:checked`)].map((i) => i.value);
   if (q.tipo === 'opcion' || q.tipo === 'escala') return form.querySelector(`input[name="${CSS.escape(n)}"]:checked`)?.value || '';
+  if (q.tipo === 'ranking') {
+    const lista = Array.from({ length: posicionesRanking(q) }, (_, i) => form.elements[`${n}-p${i}`]?.value || '');
+    while (lista.length && !lista[lista.length - 1]) lista.pop();
+    return lista;
+  }
   if (q.tipo === 'tabla') {
     const cols = columnasTabla(q).length;
     const filas = Array.from({ length: filasTabla(q) }, (_, r) =>
@@ -357,13 +405,15 @@ export function leerPregunta(form, q) {
   return q.tipo === 'numero' && v !== '' ? Number(v) : v.trim();
 }
 
-// Jugadores repetidos en una tabla (para avisar antes de guardar).
+// Jugadores o equipos repetidos en una tabla o un ranking (para avisar antes de guardar).
 export function repetidosEnTabla(q, v) {
-  if (q.tipo !== 'tabla' || q.celdas !== 'jugador') return [];
+  const tipo = q.tipo === 'ranking' ? tipoRanking(q) : q.tipo === 'tabla' ? q.celdas : null;
+  if (tipo !== 'jugador' && tipo !== 'equipo') return [];
+  const ids = q.tipo === 'ranking' ? (Array.isArray(v) ? v : []).filter(Boolean) : casillasLlenas(v);
   const vistos = new Set();
   const rep = new Set();
-  for (const id of casillasLlenas(v)) { if (vistos.has(id)) rep.add(id); vistos.add(id); }
-  return [...rep].map((id) => nombreJugador(estado.jugadores.find((j) => j.id === id), true));
+  for (const id of ids) { if (vistos.has(id)) rep.add(id); vistos.add(id); }
+  return [...rep].map((id) => nombreDeLista(tipo, id));
 }
 
 export function tarjetaJugador(j, s) {

@@ -202,6 +202,34 @@ assert.ok(r.data.encuesta[0].etiqueta.includes('\n2. Cabeza'), 'se conservan los
 r = await call('PUT', '/jugadores/j1', { nombre: 'Ana', genero: 'F', ficha: { raq: [['j1', 'j2', ''], ['', 'j3', '']] } }, 'capi123');
 assert.deepEqual(r.data.ficha.raq, [['j1', 'j2', ''], ['', 'j3', '']]);
 
+// Equipos de la categoría
+r = await call('PUT', '/equipos/e1', { nombre: 'Los Teros' }, 'raqueta');
+assert.equal(r.status, 403, 'solo el capitán carga equipos');
+r = await call('PUT', '/equipos/e1', { nombre: '  Los   Teros ' }, 'capi123');
+assert.equal(r.status, 200);
+assert.equal(r.data.equipos[0].nombre, 'Los Teros');
+r = await call('PUT', '/equipos/e2', { nombre: 'los teros' }, 'capi123');
+assert.equal(r.status, 409, 'nombre repetido');
+r = await call('PUT', '/equipos/e2', { nombre: 'Antártida', propio: true }, 'capi123');
+r = await call('PUT', '/equipos/e3', { nombre: 'Las Lengas', propio: true }, 'capi123');
+assert.equal(r.data.equipos.filter((e) => e.propio).length, 1, 'uno solo es el nuestro');
+r = await call('GET', '/datos', null, 'raqueta');
+assert.equal(r.data.equipos.length, 3, 'todos ven la lista de equipos');
+r = await call('DELETE', '/equipos/e3', null, 'capi123');
+assert.equal(r.data.equipos.length, 2);
+// Pregunta de ranking
+r = await call('PUT', '/config', { encuesta: [{ id: 'rk', etiqueta: 'Ordená los equipos', tipo: 'ranking', fuente: 'equipos', posiciones: '' }, { id: 'tb', etiqueta: 'Equipos por nivel', tipo: 'tabla', columnas: ['A', 'B'], celdas: 'equipo' }] }, 'capi123');
+assert.equal(r.data.encuesta[0].tipo, 'ranking');
+assert.equal(r.data.encuesta[0].posiciones, 0);
+assert.equal(r.data.encuesta[1].celdas, 'equipo');
+// Respaldo viejo (sin equipos) se sigue pudiendo restaurar; uno nuevo trae los equipos
+const resp = (await call('GET', '/datos', null, 'capi123')).data;
+r = await call('POST', '/importar', { jugadores: resp.jugadores, partidos: resp.partidos, torneos: resp.torneos, config: resp.config }, 'capi123');
+assert.equal(r.status, 200);
+assert.equal((await call('GET', '/datos', null, 'capi123')).data.equipos.length, 2, 'sin equipos en el respaldo, quedan los que había');
+r = await call('POST', '/importar', { ...resp, equipos: [{ id: 'e9', nombre: 'Punto de Quiebre' }] }, 'capi123');
+assert.deepEqual((await call('GET', '/datos', null, 'capi123')).data.equipos.map((e) => e.nombre), ['Punto de Quiebre']);
+
 // Sin claves configuradas
 const sinClaves = createHandler({ store, env: () => '' });
 const res = await sinClaves(new Request('https://x.test/api/datos', { headers: { 'x-clave': 'x' } }));

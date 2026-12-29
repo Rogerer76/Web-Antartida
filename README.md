@@ -12,7 +12,7 @@ Sitio para el equipo: fichas de jugadores (encuesta editable), partidos amistoso
 | **Plantel** | Tarjetas de cada jugador. La ficha muestra sus respuestas de la encuesta y sus números: ganados y perdidos, racha, con qué compañero gana más, rendimiento por modalidad y rivales frecuentes. |
 | **Estadísticas** | Ranking del equipo, parejas más ganadoras y más efectivas, con filtros. |
 | **Mi ficha** | Datos básicos (foto, nombre, apodo, nacimiento, celular, DNI y Nº de socio GEBA) y la encuesta. Cada uno elige su nombre (o se suma como nuevo) y responde. |
-| **Capitán** | Torneos (crear, generar el fixture todos contra todos, puntos), editor de la encuesta, plantel (altas, activo/inactivo, planilla de inscripción), accesos (códigos, co-capitanes, clave del equipo), datos del equipo, links para compartir y respaldo. |
+| **Capitán** | Torneos (crear, generar el fixture todos contra todos, puntos), equipos de la categoría, editor de la encuesta, plantel (altas, activo/inactivo, planilla de inscripción), accesos (códigos, co-capitanes, clave del equipo), datos del equipo, links para compartir y respaldo. |
 | **Mi cuenta** | Usuario (DNI) y cambio de contraseña. |
 | **Tabla pública** (`/#/tabla`) | La tabla y los resultados, sin clave, para compartir con los otros equipos. |
 
@@ -42,6 +42,7 @@ Usá claves largas (una frase corta funciona bien). Si cambiás `CLAVE_CAPITAN` 
 - **Celular**: lo ve todo el equipo.
 - **DNI y Nº de socio GEBA**: los ven el capitán y el propio jugador (con su cuenta). El resto del equipo solo sabe si están cargados. El servidor no se los manda a nadie más.
 - **Planilla de inscripción**: en **Capitán → Plantel → Descargar planilla** sale un archivo (CSV, abre en Excel o Google Sheets) con apellido, nombre, DNI, Nº de socio, celular, fecha de nacimiento y categoría de los jugadores activos.
+- **Tipos de respuesta especiales**: *Tabla* (columnas y renglones; en cada casilla, texto libre, un jugador del plantel o un equipo de la categoría) y *Ranking* (posiciones 1º, 2º, 3º… para ordenar los equipos de la categoría o los jugadores del plantel). Los equipos se cargan en **Capitán → Equipos**. El texto de cada pregunta acepta varios renglones: el primero es el título y los que empiezan con “1.” o “-” se ven como lista.
 - **Preguntas de la encuesta**: al crear o editar una pregunta elegís quién ve las respuestas:
   - *Todo el equipo*.
   - *Solo vos, la responde el jugador*: la ven el capitán y el propio jugador. Aparece en la sección **“Solo para vos”** de la ficha (para el capitán) y en **“Tus respuestas privadas”** (para el jugador).

@@ -1,5 +1,5 @@
 import { html, raw, icono, avisar, confirmar, conBoton, descargarArchivo, hoyISO, formatoDni, fechaCorta } from '../ui.js';
-import { estado, sesion, api, torneo, nombreJugador, cargarTodo, reiniciarDemo, tieneCuenta } from '../datos.js';
+import { estado, sesion, api, torneo, nombreJugador, cargarTodo, reiniciarDemo, tieneCuenta, equiposCategoria } from '../datos.js';
 import { idCorto, generarFixture, resultadoSerie, MODALIDADES } from '../stats.js';
 import { ESTADOS_TORNEO, campoPregunta, primeraLinea } from '../componentes.js';
 import { FORMATO_SERIE_POR_DEFECTO, PUNTOS_POR_DEFECTO, IDS_RESERVADOS, visibilidad } from '../core.js';
@@ -11,7 +11,7 @@ const QUIEN_VE = {
 };
 const QUIEN_VE_CORTO = { equipo: '', capitan: ', privada', notas: ', nota del capitán' };
 
-const TIPOS = { texto: 'Texto corto', parrafo: 'Texto largo', numero: 'Número', fecha: 'Fecha', opcion: 'Una opción', multiple: 'Varias opciones', escala: 'Escala del 1 al 5', tabla: 'Tabla (columnas y renglones)' };
+const TIPOS = { texto: 'Texto corto', parrafo: 'Texto largo', numero: 'Número', fecha: 'Fecha', opcion: 'Una opción', multiple: 'Varias opciones', escala: 'Escala del 1 al 5', tabla: 'Tabla (columnas y renglones)', ranking: 'Ranking (ordenar del 1º en adelante)' };
 
 // Escribe un valor en un objeto siguiendo una ruta tipo "equipos.2.nombre".
 function asignar(obj, ruta, valor) {
@@ -85,8 +85,21 @@ function preguntaEditor(q, i, total) {
         <select id="q${i}-celdas" data-ruta="${i}.celdas" data-rerender="1">
           <option value="texto" ${q.celdas !== 'jugador' ? raw('selected') : ''}>Texto libre</option>
           <option value="jugador" ${q.celdas === 'jugador' ? raw('selected') : ''}>Un jugador del equipo (de una lista)</option>
+          <option value="equipo" ${q.celdas === 'equipo' ? raw('selected') : ''}>Un equipo de la categoría (de una lista)</option>
         </select>
-        <span class="ayuda">${q.celdas === 'jugador' ? 'Cada casilla es una lista con los jugadores activos: sin errores de tipeo y sin repetir.' : 'Cada uno escribe lo que quiera en cada casilla.'}</span></div>
+        <span class="ayuda">${q.celdas === 'jugador' ? 'Cada casilla es una lista con los jugadores activos: sin errores de tipeo y sin repetir.'
+          : q.celdas === 'equipo' ? 'Cada casilla es una lista con los equipos de Capitán → Equipos.' : 'Cada uno escribe lo que quiera en cada casilla.'}</span></div>
+    </div>` : ''}
+    ${q.tipo === 'ranking' ? html`<div class="fila-campos dos">
+      <div class="campo"><label for="q${i}-fuente">¿Qué se ordena?</label>
+        <select id="q${i}-fuente" data-ruta="${i}.fuente" data-rerender="1">
+          <option value="equipos" ${q.fuente !== 'jugadores' ? raw('selected') : ''}>Los equipos de la categoría</option>
+          <option value="jugadores" ${q.fuente === 'jugadores' ? raw('selected') : ''}>Los jugadores del equipo</option>
+        </select>
+        <span class="ayuda">${q.fuente === 'jugadores' ? 'Salen del plantel (jugadores activos).' : `Salen de Capitán → Equipos (hoy hay ${estado.equipos.length}).`}</span></div>
+      <div class="campo"><label for="q${i}-pos">Posiciones</label>
+        <input type="number" id="q${i}-pos" data-ruta="${i}.posiciones" min="0" max="40" value="${q.posiciones || ''}" placeholder="Todos" inputmode="numeric">
+        <span class="ayuda">Vacío: una posición por cada ${q.fuente === 'jugadores' ? 'jugador' : 'equipo'}. Poné un número para pedir solo los primeros (por ejemplo, el top 3).</span></div>
     </div>` : ''}
     <div class="campo"><label for="q${i}-ay">Texto de ayuda (opcional)</label>
       <textarea id="q${i}-ay" data-ruta="${i}.ayuda" rows="${Math.min(6, Math.max(2, String(q.ayuda || '').split('\n').length + 1))}">${q.ayuda || ''}</textarea>
@@ -171,7 +184,7 @@ function montarEncuesta(raiz, ctx) {
   });
   raiz.querySelector('[data-accion=agregar-pregunta]').addEventListener('click', () => {
     const id = 'q' + idCorto();
-    borradorEncuesta.push({ id, etiqueta: '', tipo: 'texto', opciones: [], columnas: [], filas: 6, celdas: 'texto', requerido: false, enFicha: false, visibilidad: 'equipo', ayuda: '' });
+    borradorEncuesta.push({ id, etiqueta: '', tipo: 'texto', opciones: [], columnas: [], filas: 6, celdas: 'texto', fuente: 'equipos', posiciones: 0, requerido: false, enFicha: false, visibilidad: 'equipo', ayuda: '' });
     abiertas.add(id);
     repintar();
     cont.querySelector('.pregunta-edit:last-child input')?.focus();
@@ -327,8 +340,8 @@ function tabRespaldo() {
 
 function montarRespaldo(raiz, ctx) {
   raiz.querySelector('[data-accion=exportar]').addEventListener('click', () => {
-    const { jugadores, partidos, torneos, config } = estado;
-    const datos = { exportado: new Date().toISOString(), version: 1, jugadores, partidos, torneos, config };
+    const { jugadores, partidos, torneos, equipos, config } = estado;
+    const datos = { exportado: new Date().toISOString(), version: 1, jugadores, partidos, torneos, equipos, config };
     descargarArchivo(`antartida-respaldo-${hoyISO()}.json`, JSON.stringify(datos, null, 2));
   });
   raiz.querySelector('#archivo-respaldo').addEventListener('change', async (e) => {
@@ -485,19 +498,97 @@ function montarAccesos(raiz, ctx) {
   });
 }
 
+// ── Equipos de la categoría ──
+
+function tabEquipos() {
+  const es = equiposCategoria();
+  const conEquipos = [...estado.torneos].sort((a, b) => b.anio - a.anio).find((t) => t.equipos.length);
+  const nuevos = conEquipos ? conEquipos.equipos.filter((e) => !es.some((x) => x.nombre.toLowerCase() === e.nombre.toLowerCase())) : [];
+  return html`<form class="panel pad seccion" id="form-equipos">
+      <h3 style="margin-bottom:6px">Sumar equipos</h3>
+      <p class="muted chico">Los equipos de la categoría, incluido el nuestro. Se usan en las preguntas de la encuesta de tipo Ranking y en las tablas con “Un equipo de la categoría”.</p>
+      <div class="campo"><label for="eq-nuevos">Nombres (uno por renglón)</label>
+        <textarea id="eq-nuevos" name="nombres" rows="3" placeholder="Los Teros&#10;Las Lengas&#10;Cumbre Azul"></textarea></div>
+      <div class="acciones">
+        <button class="btn" type="submit">${icono('mas_signo')}Agregar</button>
+        ${nuevos.length ? html`<button class="btn sec" type="button" data-accion="copiar-torneo">Copiar ${nuevos.length === 1 ? 'el equipo' : `los ${nuevos.length} equipos`} de ${conEquipos.nombre}</button>` : ''}
+      </div>
+    </form>
+    ${es.length ? html`<ul class="lista panel seccion">${es.map((e) => html`<li class="equipo-fila" data-equipo="${e.id}">
+        <input type="text" value="${e.nombre}" data-campo="nombre" aria-label="Nombre del equipo">
+        <label class="check" title="Es el nuestro"><input type="radio" name="propio" data-campo="propio" aria-label="${e.nombre} es el nuestro" ${e.propio ? raw('checked') : ''}> Nuestro</label>
+        <button type="button" class="icono-btn peligro" data-borrar aria-label="Borrar ${e.nombre}">${icono('borrar')}</button>
+      </li>`)}</ul>
+      <p class="muted chico" style="margin-top:10px">${es.length} ${es.length === 1 ? 'equipo' : 'equipos'}. Para cambiar un nombre, editalo y salí del campo: se guarda solo.</p>`
+      : html`<div class="vacio"><p>Todavía no hay equipos cargados.</p></div>`}`;
+}
+
+function montarEquipos(raiz, ctx) {
+  const form = raiz.querySelector('#form-equipos');
+  const agregar = async (nombres, boton) => {
+    const existentes = new Set(estado.equipos.map((e) => e.nombre.toLowerCase()));
+    const unicos = [...new Map(nombres.map((n) => [n.toLowerCase(), n])).values()].filter((n) => !existentes.has(n.toLowerCase()));
+    if (!unicos.length) return avisar('Esos equipos ya están en la lista.', 'error');
+    try {
+      await conBoton(boton, async () => {
+        for (const n of unicos) {
+          const propio = n.toLowerCase() === (estado.config.equipo?.nombre || 'Antártida').toLowerCase() && !estado.equipos.some((e) => e.propio);
+          await api.guardarEquipo({ id: 'c' + idCorto(), nombre: n, propio });
+        }
+      });
+      avisar(unicos.length === 1 ? `${unicos[0]} agregado.` : `${unicos.length} equipos agregados.`);
+      ctx.refrescar();
+    } catch (ex) { avisar(ex.message, 'error'); ctx.refrescar(); }
+  };
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const nombres = form.nombres.value.split('\n').map((s) => s.trim()).filter(Boolean);
+    if (!nombres.length) return avisar('Escribí al menos un nombre.', 'error');
+    agregar(nombres, form.querySelector('button[type=submit]'));
+  });
+  raiz.querySelector('[data-accion=copiar-torneo]')?.addEventListener('click', (e) => {
+    const t = [...estado.torneos].sort((a, b) => b.anio - a.anio).find((x) => x.equipos.length);
+    agregar(t.equipos.map((x) => x.nombre), e.currentTarget);
+  });
+  raiz.querySelectorAll('li[data-equipo]').forEach((li) => {
+    const eq = () => estado.equipos.find((x) => x.id === li.dataset.equipo);
+    const nombre = li.querySelector('[data-campo=nombre]');
+    nombre.addEventListener('change', async () => {
+      const valor = nombre.value.trim();
+      if (!valor) { nombre.value = eq().nombre; return avisar('El equipo necesita un nombre.', 'error'); }
+      try { await api.guardarEquipo({ ...eq(), nombre: valor }); avisar('Nombre guardado.'); }
+      catch (ex) { nombre.value = eq().nombre; avisar(ex.message, 'error'); }
+    });
+    li.querySelector('[data-campo=propio]').addEventListener('change', async () => {
+      try { await api.guardarEquipo({ ...eq(), propio: true }); avisar(`${eq().nombre} quedó marcado como el nuestro.`); ctx.refrescar(); }
+      catch (ex) { avisar(ex.message, 'error'); }
+    });
+    li.querySelector('[data-borrar]').addEventListener('click', async () => {
+      const ok = await confirmar({
+        titulo: `¿Borrar ${eq().nombre}?`,
+        texto: 'Si alguien ya lo eligió en una respuesta de la encuesta, ahí va a aparecer como “Equipo borrado”. Los torneos no se tocan.',
+        aceptar: 'Borrar', peligro: true,
+      });
+      if (!ok) return;
+      try { await api.borrarEquipo(li.dataset.equipo); avisar('Equipo borrado.'); ctx.refrescar(); } catch (ex) { avisar(ex.message, 'error'); }
+    });
+  });
+}
+
 const PESTANAS = {
   torneos: { txt: 'Torneos', render: tabTorneos },
+  equipos: { txt: 'Equipos', render: tabEquipos, montar: montarEquipos },
   encuesta: { txt: 'Encuesta', render: tabEncuesta, montar: montarEncuesta },
   plantel: { txt: 'Plantel', render: tabPlantel, montar: montarPlantel },
   accesos: { txt: 'Accesos', render: tabAccesos, montar: montarAccesos },
-  equipo: { txt: 'Equipo y links', render: tabEquipo, montar: montarEquipo },
+  equipo: { txt: 'Ajustes y links', render: tabEquipo, montar: montarEquipo },
   respaldo: { txt: 'Respaldo', render: tabRespaldo, montar: montarRespaldo },
 };
 
 const panel = {
   ruta: '/capitan',
   titulo: 'Capitán',
-  subtitulo: 'Torneos, encuesta, plantel, accesos y respaldo',
+  subtitulo: 'Torneos, equipos, encuesta, plantel, accesos y respaldo',
   nav: { etiqueta: 'Capitán', icono: 'capitan', orden: 70, movil: false },
   soloCapitan: true,
   formulario: true,

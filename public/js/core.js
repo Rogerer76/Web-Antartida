@@ -266,10 +266,11 @@ export function createHandler({ store, env }) {
   }
 
   async function datosCompletos(a) {
-    const [jugadores, partidos, torneos, config] = await Promise.all([
+    const [jugadores, partidos, torneos, equipos, config] = await Promise.all([
       leer('jugadores', coleccionVacia),
       leer('partidos', coleccionVacia),
       leer('torneos', coleccionVacia),
+      leer('equipos', coleccionVacia),
       leer('config', configPorDefecto),
     ]);
     const cfg = { ...configPorDefecto(), ...config };
@@ -277,6 +278,7 @@ export function createHandler({ store, env }) {
       jugadores: Object.values(jugadores.items || {}).map((j) => paraRol(j, a, cfg)),
       partidos: Object.values(partidos.items || {}),
       torneos: Object.values(torneos.items || {}),
+      equipos: Object.values(equipos.items || {}),
       config: configParaRol(cfg, a),
       _cfg: cfg,
     };
@@ -667,12 +669,15 @@ export function createHandler({ store, env }) {
             .map((q) => ({
               id: q.id,
               etiqueta: String(q.etiqueta).trim(),
-              tipo: ['texto', 'parrafo', 'numero', 'fecha', 'opcion', 'multiple', 'escala', 'tabla'].includes(q.tipo) ? q.tipo : 'texto',
+              tipo: ['texto', 'parrafo', 'numero', 'fecha', 'opcion', 'multiple', 'escala', 'tabla', 'ranking'].includes(q.tipo) ? q.tipo : 'texto',
               opciones: Array.isArray(q.opciones) ? q.opciones.map(String).filter(Boolean).slice(0, 40) : [],
               // Solo para el tipo "tabla": títulos de columna, cantidad de renglones y qué va en cada casilla.
               columnas: Array.isArray(q.columnas) ? q.columnas.map((c) => String(c).trim().slice(0, 60)).filter(Boolean).slice(0, 8) : [],
               filas: Math.max(1, Math.min(20, parseInt(q.filas, 10) || 6)),
-              celdas: q.celdas === 'jugador' ? 'jugador' : 'texto',
+              celdas: ['jugador', 'equipo'].includes(q.celdas) ? q.celdas : 'texto',
+              // Solo para el tipo "ranking": qué se ordena y cuántas posiciones (0 = todos).
+              fuente: q.fuente === 'jugadores' ? 'jugadores' : 'equipos',
+              posiciones: Math.max(0, Math.min(40, parseInt(q.posiciones, 10) || 0)),
               requerido: Boolean(q.requerido),
               enFicha: Boolean(q.enFicha),
               visibilidad: visibilidad(q),
@@ -696,8 +701,41 @@ export function createHandler({ store, env }) {
         for (const it of body[col]) if (it && ID_VALIDO.test(it.id)) items[it.id] = it;
         await store.setJSON(col, { items });
       }
+      if (Array.isArray(body.equipos)) {
+        const items = {};
+        for (const it of body.equipos) if (it && ID_VALIDO.test(it.id)) items[it.id] = it;
+        await store.setJSON('equipos', { items });
+      }
       if (body.config && typeof body.config === 'object') await store.setJSON('config', { ...configPorDefecto(), ...body.config });
       return json({ ok: true });
+    }
+
+    // Equipos de la categoría (los rivales y el nuestro). Por ahora, solo el nombre.
+    if (recurso === 'equipos' && id) {
+      if (!ID_VALIDO.test(id)) throw new HttpError(400, 'Identificador inválido.');
+      await exigir(req, 'capitan');
+      if (m === 'PUT') {
+        const body = limpiar(await leerCuerpo(req)) || {};
+        const nombre = String(body.nombre || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+        if (!nombre) throw new HttpError(400, 'El equipo necesita un nombre.');
+        const valor = await mutar('equipos', coleccionVacia, (doc) => {
+          const repetido = Object.values(doc.items).find((e) => e.id !== id && e.nombre.toLowerCase() === nombre.toLowerCase());
+          if (repetido) throw new HttpError(409, `Ya hay un equipo que se llama “${repetido.nombre}”.`);
+          const previo = doc.items[id];
+          const propio = Boolean(body.propio);
+          if (propio) for (const e of Object.values(doc.items)) e.propio = false; // uno solo es el nuestro
+          doc.items[id] = { id, nombre, propio, creado: previo?.creado || new Date().toISOString(), actualizado: new Date().toISOString() };
+          return { doc, valor: Object.values(doc.items) };
+        });
+        return json({ equipos: valor });
+      }
+      if (m === 'DELETE') {
+        const valor = await mutar('equipos', coleccionVacia, (doc) => {
+          delete doc.items[id];
+          return { doc, valor: Object.values(doc.items) };
+        });
+        return json({ equipos: valor });
+      }
     }
 
     if (recurso === 'fotos' && id) {

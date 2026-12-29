@@ -35,13 +35,14 @@ export const estado = {
   partidos: [],
   torneos: [],
   config: { equipo: { nombre: 'Antártida' }, encuesta: [] },
+  equipos: [],   // equipos de la categoría (rivales y el nuestro)
   cuentas: {},   // solo para el capitán: estado del acceso de cada jugador
   acceso: {},    // solo para el capitán: clave del equipo disponible / activa
   cargado: false,
 };
 
 // ── modo demo ──
-const PREFIJO_DEMO = 'antartida-demo2:'; // cambia si los datos de ejemplo cambian de forma
+const PREFIJO_DEMO = 'antartida-demo3:'; // cambia si los datos de ejemplo cambian de forma
 let manejadorDemo = null;
 const CLAVES_DEMO = { CLAVE_EQUIPO: 'equipo', CLAVE_CAPITAN: 'capitan' };
 
@@ -72,6 +73,7 @@ function sembrarDemo(persist) {
   persist.escribir('torneos', env(col(d.torneos)));
   persist.escribir('config', env(d.config));
   persist.escribir('cuentas', env(d.cuentas));
+  persist.escribir('equipos', env(col(d.equipos)));
 }
 
 export function reiniciarDemo() {
@@ -208,6 +210,7 @@ export async function cargarTodo() {
   estado.partidos = d.partidos;
   estado.torneos = d.torneos;
   estado.config = d.config;
+  estado.equipos = d.equipos || [];
   estado.cuentas = d.cuentas || {};
   estado.acceso = d.acceso || {};
   estado.cargado = true;
@@ -240,6 +243,8 @@ export const api = {
   guardarSerie: async (torneoId, serieId, partidos, dia) =>
     reemplazar('torneos', await llamar('PUT', `/torneos/${torneoId}/series/${serieId}`, { partidos, dia })),
   guardarConfig: async (cfg) => { estado.config = await llamar('PUT', '/config', cfg); return estado.config; },
+  guardarEquipo: async (e) => { estado.equipos = (await llamar('PUT', `/equipos/${e.id}`, e)).equipos; },
+  borrarEquipo: async (id) => { estado.equipos = (await llamar('DELETE', `/equipos/${id}`)).equipos; },
   generarCodigo: async (id) => { const r = await llamar('POST', `/cuentas/${id}/codigo`); estado.cuentas = r.cuentas; return r; },
   cuentaCapitan: async (id, esCapitan) => { estado.cuentas = (await llamar('PUT', `/cuentas/${id}`, { esCapitan })).cuentas; },
   quitarAcceso: async (id) => { estado.cuentas = (await llamar('DELETE', `/cuentas/${id}`)).cuentas; },
@@ -278,6 +283,10 @@ export function cargarFotos(raiz = document) {
 }
 
 // ── consultas frecuentes ──
+// Equipos de la categoría: el nuestro primero y el resto por nombre.
+export const equiposCategoria = () =>
+  [...estado.equipos].sort((a, b) => (b.propio === true) - (a.propio === true) || a.nombre.localeCompare(b.nombre, 'es'));
+
 export const jugador = (id) => estado.jugadores.find((j) => j.id === id);
 export const torneo = (id) => estado.torneos.find((t) => t.id === id);
 export const esCapitan = () => sesion.rol === 'capitan';

@@ -182,5 +182,6 @@ export function datosDemo() {
       j02: { hash: null, v: 0, esCapitan: false, codigo: { hash: '93e6f892bf3894ee311d790dc1e2cfc96dbcc3aa1d6149a2fffc53911ca361ed', vence: '2099-12-31T00:00:00.000Z' } },
     },
   };
-  return { jugadores, partidos, torneos, config: cfg, cuentas };
+  const equiposCat = nombresEquipos.map((nombre, i) => ({ id: `c${i + 1}`, nombre, propio: i === 0, creado: '2026-08-20T12:00:00.000Z', actualizado: '2026-08-20T12:00:00.000Z' }));
+  return { jugadores, partidos, torneos, config: cfg, cuentas, equipos: equiposCat };
 }

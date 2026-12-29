@@ -599,3 +599,19 @@ dd .tabla-wrap { margin-top: 6px; }
   .tabla-columnas { grid-template-columns: minmax(0, 1fr); }
   .tabla-columnas .col + .col { border-left: 0; border-top: 1px solid var(--linea); }
 }
+
+/* ── Ranking y equipos de la categoría ── */
+.ranking-campo { list-style: none; margin: 0; padding: 0; border: 1px solid var(--linea); border-radius: var(--radio-m); overflow: hidden; background: var(--nieve); max-width: 520px; }
+.ranking-campo li { display: grid; grid-template-columns: 52px 1fr; align-items: center; }
+.ranking-campo li + li { border-top: 1px solid var(--linea); }
+.ranking-campo .pos { text-align: center; font-weight: 700; font-stretch: 85%; font-variant-numeric: tabular-nums; color: var(--pizarra); background: var(--hielo); align-self: stretch; display: grid; place-items: center; border-right: 1px solid var(--linea); }
+.ranking-campo li:nth-child(-n+3) .pos { color: var(--abismo); }
+.ranking-campo select { min-height: 44px; border: 0; border-radius: 0; background-color: transparent; font-size: 16px; }
+.ranking-campo select:focus { outline: 2px solid var(--cielo); outline-offset: -2px; }
+.ranking-respuesta { margin: 4px 0 0; padding-left: 1.6em; }
+.ranking-respuesta li { padding: 1px 0; font-weight: 500; }
+.ranking-respuesta li::marker { color: var(--pizarra); font-variant-numeric: tabular-nums; }
+.equipo-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 14px; align-items: center; padding: 8px 14px; }
+.equipo-fila input[type=text] { border-color: transparent; background: transparent; font-weight: 500; }
+.equipo-fila input[type=text]:hover { border-color: var(--linea); }
+.equipo-fila input[type=text]:focus { background: var(--nieve); }

@@ -84,9 +84,10 @@ const ficha = {
     const esYo = sesion.yo === j.id;
     const preguntas = preguntasEncuesta();
     const respondidas = preguntas.filter((q) => visibilidad(q) === 'equipo' && textoRespuesta(q, j.ficha?.[q.id]));
-    // Las tablas no entran en la grilla de la ficha técnica: van en "Más respuestas".
-    const destacadas = respondidas.filter((q) => q.enFicha && q.tipo !== 'tabla');
-    const otras = respondidas.filter((q) => !q.enFicha || q.tipo === 'tabla');
+    // Tablas y rankings no entran en la grilla de la ficha técnica: van en "Más respuestas".
+    const enLista = (q) => q.tipo === 'tabla' || q.tipo === 'ranking';
+    const destacadas = respondidas.filter((q) => q.enFicha && !enLista(q));
+    const otras = respondidas.filter((q) => !q.enFicha || enLista(q));
     // Solo para el capitán: respuestas privadas del jugador y sus propias notas.
     const privadas = esCapitan() ? preguntas.filter((q) => visibilidad(q) !== 'equipo') : [];
     // El dueño de la ficha (con su cuenta) ve sus propias respuestas privadas.
